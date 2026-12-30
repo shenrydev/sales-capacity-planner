@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Nothing on this page may contact any server. The browser enforces this. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>Sales Capacity Planner</title>
+    <meta
+      name="description"
+      content="How many reps do you need, hired by when, to hit the number? Worked out from your own quota, ramp, attrition and hiring plan. Runs entirely in your browser. No signup, no tracking."
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script src="guard.js"></script>
+  </head>
+  <body>
+    <p class="framed-note">
+      This tool only runs on its own page.
+      <a href="https://shenrydev.github.io/sales-capacity-planner/" target="_top" rel="noopener">Open the Sales Capacity Planner</a>.
+    </p>
+    <noscript><p class="noscript-note">This planner needs JavaScript. All of it runs in your browser.</p></noscript>
+    <main>
+      <header>
+        <p class="eyebrow">Open source GTM tool</p>
+        <h1>Sales Capacity Planner</h1>
+        <p class="lede">
+          How many reps do you need, hired by when, to hit the number? See capacity month by
+          month, the gap to target, and the latest month each new hire can start.
+        </p>
+        <p class="privacy">
+          <span class="dot" aria-hidden="true"></span>
+          Runs entirely in your browser. Nothing you type leaves this page.
+        </p>
+      </header>
+
+      <section id="plan" class="panel no-print" aria-labelledby="plan-title">
+        <h2 id="plan-title">Your numbers</h2>
+        <p class="body">
+          Type what you know. Results update as you type, and say what is still missing. It
+          predicts nothing and has no built-in benchmarks: every rate is your own.
+        </p>
+        <form id="inputs" novalidate>
+          <h3 id="period-title" class="first">1. The target and the period</h3>
+          <div class="grid">
+            <div class="field">
+              <label for="currency">Currency</label>
+              <select id="currency">
+                <option value="USD">US dollar ($)</option>
+                <option value="EUR">Euro (&#8364;)</option>
+                <option value="GBP">British pound (&#163;)</option>
+                <option value="CAD">Canadian dollar (CA$)</option>
+                <option value="AUD">Australian dollar (A$)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="target">Bookings target for the period</label>
+              <input id="target" type="text" inputmode="decimal" maxlength="24" autocomplete="off" spellcheck="false" aria-describedby="target-error" />
+              <p class="error" id="target-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="start">First month of the period</label>
+              <input id="start" type="text" maxlength="24" autocomplete="off" spellcheck="false" aria-describedby="start-help start-error" />
+              <p class="help" id="start-help">A year and a month, such as 2027-01 or Jan 2027.</p>
+              <p class="error" id="start-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="months">Months in the period</label>
+              <input id="months" type="text" inputmode="numeric" maxlength="8" autocomplete="off" spellcheck="false" aria-describedby="months-help months-error" />
+              <p class="help" id="months-help" role="status">From 1 to 36. Left blank, it is 12.</p>
+              <p class="error" id="months-error" hidden></p>
+            </div>
+          </div>
+
+          <h3 id="rep-title">2. What one rep books</h3>
+          <div class="grid">
+            <div class="field">
+              <label for="quota">Quota for a fully ramped rep, for a year</label>
+              <input id="quota" type="text" inputmode="decimal" maxlength="24" autocomplete="off" spellcheck="false" aria-describedby="quota-error" />
+              <p class="error" id="quota-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="attainment">Expected attainment (%)</label>
+              <input id="attainment" type="text" inputmode="decimal" maxlength="8" autocomplete="off" spellcheck="false" aria-describedby="attainment-help attainment-error" />
+              <p class="help" id="attainment-help">The share of quota a ramped rep actually books. It can be over 100.</p>
+              <p class="error" id="attainment-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="ramp">Ramp: percent of full productivity, by month on the team</label>
+              <input id="ramp" type="text" maxlength="300" autocomplete="off" spellcheck="false" aria-describedby="ramp-help ramp-error" />
+              <p class="help" id="ramp-help">
+                The list that starts in this field is an example to edit, not a standard. The first
+                number is the month a rep starts. After the last number a rep is fully ramped.
+                Empty means fully ramped from the first month.
+              </p>
+              <p class="error" id="ramp-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="nonSelling">Non-selling time (%), optional</label>
+              <input id="nonSelling" type="text" inputmode="decimal" maxlength="8" autocomplete="off" spellcheck="false" aria-describedby="nonSelling-help nonSelling-error" />
+              <p class="help" id="nonSelling-help">Holidays, training and the like, as a share of the year.</p>
+              <p class="error" id="nonSelling-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="season">Seasonality weights, January to December, optional</label>
+              <input id="season" type="text" maxlength="300" autocomplete="off" spellcheck="false" aria-describedby="season-help season-error" />
+              <p class="help" id="season-help">
+                Twelve numbers, such as 1, 1, 1.2 and so on. A month with twice the weight books
+                twice as much. Empty means every month is the same.
+              </p>
+              <p class="error" id="season-error" hidden></p>
+            </div>
+          </div>
+
+          <h3 id="team-title">3. The team today</h3>
+          <div class="grid">
+            <div class="field">
+              <label for="rampedReps">Fully ramped reps today</label>
+              <input id="rampedReps" type="text" inputmode="decimal" maxlength="12" autocomplete="off" spellcheck="false" aria-describedby="rampedReps-help rampedReps-error" />
+              <p class="help" id="rampedReps-help">A simple count. Reps who are still ramping go in the list below.</p>
+              <p class="error" id="rampedReps-error" hidden></p>
+            </div>
+          </div>
+          <p class="help" id="team-help">
+            Reps still ramping, by the month they started, so each one counts at the right point
+            of the ramp. Up to 30 rows.
+          </p>
+          <div id="team-rows" class="rows" role="group" aria-labelledby="team-title"></div>
+          <p class="error" id="team-error" hidden></p>
+          <div class="actions">
+            <button type="button" id="add-team" class="button">Add a group of reps</button>
+          </div>
+          <div class="grid spaced">
+            <div class="field">
+              <label for="attrition">Expected annual attrition (%), optional</label>
+              <input id="attrition" type="text" inputmode="decimal" maxlength="8" autocomplete="off" spellcheck="false" aria-describedby="attrition-help attrition-error" />
+              <p class="help" id="attrition-help">The share of reps you expect to leave in a year. Blank means none.</p>
+              <p class="error" id="attrition-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="backfill">Time to backfill (months), optional</label>
+              <input id="backfill" type="text" inputmode="numeric" maxlength="8" autocomplete="off" spellcheck="false" aria-describedby="backfill-help backfill-error" />
+              <p class="help" id="backfill-help">
+                How long a leaver's seat stays empty before a new rep starts. Blank means leavers
+                are not replaced. 0 means a new rep starts the next month.
+              </p>
+              <p class="error" id="backfill-error" hidden></p>
+            </div>
+          </div>
+
+          <h3 id="hires-title">4. Hiring</h3>
+          <p class="help" id="hires-help">Hires already planned, by the month each starts. Up to 30 rows.</p>
+          <div id="hire-rows" class="rows" role="group" aria-labelledby="hires-title"></div>
+          <p class="error" id="hire-error" hidden></p>
+          <div class="actions">
+            <button type="button" id="add-hire" class="button">Add a planned hire</button>
+          </div>
+          <div class="grid spaced">
+            <div class="field">
+              <label for="earliestHire">Earliest month a new hire can start, optional</label>
+              <input id="earliestHire" type="text" maxlength="24" autocomplete="off" spellcheck="false" aria-describedby="earliestHire-help earliestHire-error" />
+              <p class="help" id="earliestHire-help">
+                For example this month plus the time it takes you to hire. Blank means the first
+                month of the period.
+              </p>
+              <p class="error" id="earliestHire-error" hidden></p>
+            </div>
+          </div>
+
+          <h3 id="whatif-title">5. What-if (optional)</h3>
+          <p class="help">
+            Leave these empty to skip them. Each is your own assumption, not a benchmark, and the
+            short answer does not change.
+          </p>
+          <div class="grid">
+            <div class="field">
+              <label for="whatIfAttainment">What if attainment is (%)</label>
+              <input id="whatIfAttainment" type="text" inputmode="decimal" maxlength="8" autocomplete="off" spellcheck="false" aria-describedby="whatIfAttainment-error" />
+              <p class="error" id="whatIfAttainment-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="whatIfAttrition">What if annual attrition is (%)</label>
+              <input id="whatIfAttrition" type="text" inputmode="decimal" maxlength="8" autocomplete="off" spellcheck="false" aria-describedby="whatIfAttrition-error" />
+              <p class="error" id="whatIfAttrition-error" hidden></p>
+            </div>
+          </div>
+        </form>
+        <div class="actions">
+          <button type="button" id="load-example" class="button">Load an example</button>
+          <button type="button" id="clear" class="button">Clear</button>
+          <span id="start-status" class="help" role="status"></span>
+        </div>
+      </section>
+
+      <section id="results" class="results" aria-labelledby="results-title">
+        <h2 id="results-title">Results</h2>
+        <p class="headline-label">The short answer</p>
+        <p class="headline" id="verdict" role="status"></p>
+        <p class="help" id="disclaimer">
+          Arithmetic on the numbers you typed. It predicts nothing and uses no benchmarks: the
+          quota, attainment, ramp and attrition are your own. It is not a forecast.
+        </p>
+
+        <div id="results-body" hidden>
+          <dl class="cards" id="cards">
+            <div class="card">
+              <dt id="card-0-label">Expected bookings</dt>
+              <dd id="card-0"></dd>
+            </div>
+            <div class="card">
+              <dt id="card-1-label">Gap to target</dt>
+              <dd id="card-1"></dd>
+            </div>
+            <div class="card">
+              <dt id="card-2-label">More hires needed</dt>
+              <dd id="card-2"></dd>
+            </div>
+            <div class="card">
+              <dt id="card-3-label">New hires start in</dt>
+              <dd id="card-3"></dd>
+            </div>
+          </dl>
+
+          <div class="actions no-print">
+            <button type="button" id="copy-summary" class="button">Copy summary as Markdown</button>
+            <button type="button" id="save-csv" class="button">Download results as CSV</button>
+            <button type="button" id="copy-link" class="button">Copy link to these inputs</button>
+            <button type="button" id="print" class="button">Print</button>
+            <span id="copy-status" class="help" role="status"></span>
+          </div>
+          <p class="help no-print" id="link-note">
+            The link holds every number you typed, after the # in the address. Anyone you send it
+            to can read them.
+          </p>
+          <div id="copy-box" class="copy-box no-print" hidden>
+            <label for="copy-text" id="copy-box-label">Copy this text by hand</label>
+            <textarea id="copy-text" rows="8" readonly></textarea>
+          </div>
+
+          <h3 id="chart-title">Cumulative expected bookings against the target</h3>
+          <div id="chart" class="bar-chart" role="img"></div>
+
+          <h3 id="months-title">Capacity by month</h3>
+          <p class="help" id="outside-note"></p>
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="months-title">
+            <table id="month-table" class="wide" aria-labelledby="months-title">
+              <thead>
+                <tr>
+                  <th scope="col">Month</th>
+                  <th scope="col">Reps on the team</th>
+                  <th scope="col">Ramped-equivalent reps</th>
+                  <th scope="col">Expected bookings</th>
+                  <th scope="col">Cumulative bookings</th>
+                  <th scope="col">Target left</th>
+                </tr>
+              </thead>
+              <tbody id="month-rows"></tbody>
+            </table>
+          </div>
+
+          <h3 id="measure-title">The plan in figures</h3>
+          <div class="table-wrap">
+            <table id="measure-table" class="figures" aria-labelledby="measure-title">
+              <thead>
+                <tr>
+                  <th scope="col">Measure</th>
+                  <th scope="col">Value</th>
+                </tr>
+              </thead>
+              <tbody id="measure-rows"></tbody>
+            </table>
+          </div>
+
+          <h3 id="hire-title">More hires, and the latest each can start</h3>
+          <p class="body" id="hire-note"></p>
+          <div id="start-wrap" hidden>
+            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="hire-title">
+              <table id="start-table" class="figures" aria-labelledby="hire-title">
+                <thead>
+                  <tr>
+                    <th scope="col">If every new hire starts in</th>
+                    <th scope="col">One hire adds</th>
+                    <th scope="col">Hires needed</th>
+                  </tr>
+                </thead>
+                <tbody id="start-rows"></tbody>
+              </table>
+            </div>
+          </div>
+          <div id="schedule-wrap" hidden>
+            <p class="body spaced" id="schedule-note"></p>
+            <div class="table-wrap">
+              <table id="schedule-table" class="figures" aria-labelledby="hire-title">
+                <thead>
+                  <tr>
+                    <th scope="col">Hire</th>
+                    <th scope="col">Latest start month</th>
+                  </tr>
+                </thead>
+                <tbody id="schedule-rows"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="whatif-results" hidden>
+            <h3 id="whatif-results-title">What if attainment or attrition is different</h3>
+            <p class="body" id="whatif-note"></p>
+            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="whatif-results-title">
+              <table id="whatif-table" class="figures" aria-labelledby="whatif-results-title">
+                <thead>
+                  <tr id="whatif-head"></tr>
+                </thead>
+                <tbody id="whatif-rows"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <h3 id="working-title">The working</h3>
+          <ul class="plain" id="working"></ul>
+        </div>
+      </section>
+
+      <section id="how" class="panel" aria-labelledby="how-title">
+        <h2 id="how-title">How this is worked out</h2>
+        <ul class="plain">
+          <li><strong>One ramped rep, one month</strong> = quota for a year / 12 x attainment x (1 - non-selling time).</li>
+          <li><strong>Ramp</strong>: a rep works at the first percent in the list in the month they start, the second percent the month after, and so on. After the last number the rep is fully ramped, at 100%.</li>
+          <li><strong>Ramped-equivalent reps</strong> = the sum, over every group of reps, of reps x ramp percent. Two reps at 50% count as one.</li>
+          <li><strong>Seasonality</strong>: a month's factor = its weight / the average of the twelve weights. With no weights, every factor is 1.</li>
+          <li><strong>Expected bookings in a month</strong> = ramped-equivalent reps x one ramped rep's month x the month's seasonality factor.</li>
+          <li><strong>Attrition</strong>: each month, annual attrition / 12 of each group of reps leaves, counted on the size the group had when it joined the plan. At 12% a year, 1% of the group leaves each month. Leavers work through the month and are gone the next.</li>
+          <li><strong>Backfill</strong>: a leaver's seat stays empty for the months to backfill, then a new rep starts at the first ramp month. Backfills can leave too. With no time to backfill, leavers are not replaced.</li>
+          <li><strong>Gap to target</strong> = target - the sum of the months, when that is above zero. Otherwise the plan is over the target by the difference.</li>
+          <li><strong>What one new hire adds</strong> = the sum of that hire's months from the start month to the end of the period, each at its ramp percent, with the same attrition and backfill as everyone else.</li>
+          <li><strong>More hires needed</strong> = gap / what one new hire adds, rounded up. The figure before rounding is shown beside it.</li>
+          <li><strong>Latest start for each hire</strong>: rounding up leaves some room. Working backwards from the end of the period, the last hire takes the latest start month that room allows, then the one before it, and the rest start in the first month given.</li>
+          <li><strong>Too late</strong>: a start month is flagged when a hire who starts then adds nothing before the period ends.</li>
+          <li><strong>What-if</strong>: the whole plan worked out again with one number changed, attainment or attrition. Both are your own assumptions.</li>
+        </ul>
+      </section>
+
+      <section id="limits" class="panel" aria-labelledby="limits-title">
+        <h2 id="limits-title">Limits</h2>
+        <ul class="plain">
+          <li>It is arithmetic on your own numbers. It predicts nothing. If attainment, ramp or attrition turn out differently, so does the answer.</li>
+          <li>There are no benchmarks in it. Every rate is one you type. The ramp that starts in its field and the example's numbers are made up.</li>
+          <li>Reps are counted in fractions. 1.5 reps leaving means that much expected loss, not a person and a half. Hires needed are rounded up to whole people.</li>
+          <li>One quota, one attainment and one ramp stand in for every rep. Segments, territories and tenure differ in real teams.</li>
+          <li>Attrition is spread evenly over the year and over every group. Real departures come one at a time and often in clusters.</li>
+          <li>Bookings land in the month the capacity exists. There is no sales cycle lag, so a new rep's first deals may close later than this shows.</li>
+          <li>It does not know what is already booked. To plan the rest of a period, type what is left of the target and the months that are left.</li>
+          <li>Nothing is saved. Close or reload the page and the numbers are gone, unless you copied a link or downloaded a file.</li>
+        </ul>
+      </section>
+
+      <footer>
+        <p>
+          Want this worked out from your own CRM and hiring data?
+          <a href="https://seankhenry.com/?intent=project#contact" rel="noopener">Talk to Sean Henry</a>.
+        </p>
+        <p>
+          <a href="https://github.com/shenrydev/sales-capacity-planner" rel="noopener">Source on GitHub</a>
+          &#183; MIT license &#183; No cookies, no analytics
+        </p>
+      </footer>
+    </main>
+
+    <script src="format.js"></script>
+    <script src="parse.js"></script>
+    <script src="capacity.js"></script>
+    <script src="share.js"></script>
+    <script src="csv.js"></script>
+    <script src="report.js"></script>
+    <script src="chart.js"></script>
+    <script src="sample.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
