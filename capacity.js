@@ -18,6 +18,17 @@
 //   bookings      ramped-equivalent reps x quota / 12 x attainment
 //                 x (1 - non-selling time) x the month's seasonality.
 //   seasonality   a month's weight / the average of the twelve weights.
+//   lag           with a sales cycle lag, the bookings that land in a month
+//                 come from the ramped-equivalent reps of the month the lag
+//                 earlier, at the landing month's seasonality. Capacity
+//                 whose bookings would land after the period is not counted.
+//                 For the months before the plan starts, the team typed is
+//                 taken as it was then: each rep earlier on the ramp, and
+//                 nobody who has since left.
+//   booked so far with a month the plan is made in that is after the first
+//                 month, the months before it are not worked out. What was
+//                 booked in them is one typed total, and everything else
+//                 runs from the planning month to the end of the period.
 //   hires needed  gap / the bookings one new hire adds by the end of the
 //                 period, rounded up.
 (function (root) {
@@ -30,6 +41,7 @@
   var MAX_ROWS = 30;
   var MAX_ATTAINMENT = 1000;
   var MAX_BACKFILL = 36;
+  var MAX_LAG = 36;
   var MAX_WEIGHT = 1000000;
   var MIN_MONTH = 1990 * 12;
   var MAX_MONTH = 2100 * 12 + 11;
@@ -113,7 +125,36 @@
       earliestHire: monthOrNull(source.earliestHire),
       whatIfAttainment: num(source.whatIfAttainment, MAX_ATTAINMENT),
       whatIfAttrition: num(source.whatIfAttrition, 100),
+      booked: num(source.booked, MAX_MONEY),
+      planMonth: monthOrNull(source.planMonth),
+      lag: whole(source.lag, 0, MAX_LAG),
     };
+  }
+
+  // What the month the plan is made in does to the plan.
+  //   off    no planning month, so the whole period is worked out
+  //   on     the months before the planning month are not worked out, and
+  //          the booked so far total stands in for them
+  //   early  the planning month is the first month or before it: not used
+  //   late   the planning month is after the period ends: not used
+  // `noMonth` is true when a booked so far total was typed with no planning
+  // month, so it cannot be used.
+  function planView(c) {
+    var view = { state: "off", noMonth: false, first: c.startMonth, skipped: 0, length: c.months, booked: 0, lag: c.lag === null ? 0 : c.lag };
+    if (c.planMonth === null) {
+      view.noMonth = c.booked !== null && c.booked > 0;
+      return view;
+    }
+    if (c.planMonth <= c.startMonth) view.state = "early";
+    else if (c.planMonth > c.startMonth + c.months - 1) view.state = "late";
+    else {
+      view.state = "on";
+      view.first = c.planMonth;
+      view.skipped = c.planMonth - c.startMonth;
+      view.length = c.months - view.skipped;
+      view.booked = c.booked === null ? 0 : c.booked;
+    }
+    return view;
   }
 
   function zeros(length) {
@@ -175,8 +216,9 @@
     return { reps: reps, ramped: ramped, leavers: leavers, refills: refills };
   }
 
-  // What one fully ramped rep is expected to book in each month of the period.
-  function unitBookings(c, attainment) {
+  // What one fully ramped rep is expected to book in each of `count` months,
+  // counted from the month `first`.
+  function unitBookings(c, attainment, first, count) {
     var base = c.quota === null || attainment === null ? 0 : (c.quota / 12) * (attainment / 100) * (1 - (c.nonSelling === null ? 0 : c.nonSelling) / 100);
     var mean = 1;
     if (c.season) {
@@ -187,8 +229,8 @@
     }
     var factors = [];
     var units = [];
-    for (var i = 0; i < c.months; i++) {
-      var calendar = c.startMonth === null ? i % 12 : (((c.startMonth + i) % 12) + 12) % 12;
+    for (var i = 0; i < count; i++) {
+      var calendar = (((first + i) % 12) + 12) % 12;
       var factor = c.season ? c.season[calendar] / mean : 1;
       factors.push(factor);
       units.push(base * factor);
@@ -196,14 +238,29 @@
     return { base: base, factors: factors, units: units };
   }
 
-  function groupsOf(c) {
-    var start = c.startMonth === null ? 0 : c.startMonth;
+  function groupsOf(c, start) {
     var groups = [];
     if (c.rampedReps !== null && c.rampedReps > 0) groups.push({ start: 0, size: c.rampedReps, ramped: true });
     c.team.concat(c.hires).forEach(function (row) {
       groups.push({ start: row.month - start, size: row.count, ramped: false });
     });
     return groups;
+  }
+
+  // The ramped-equivalent reps in each of the `lag` months before the month
+  // `first`, nearest month first. The team is taken as typed: the ramped
+  // reps were ramped then too, each row is that much earlier on the ramp,
+  // and a row that had not started yet counts as nothing. Nobody who left
+  // before the plan starts is known, so nobody is counted.
+  function before(c, first, lag) {
+    var list = [];
+    var rows = c.team.concat(c.hires);
+    for (var back = 1; back <= lag; back++) {
+      var sum = c.rampedReps === null ? 0 : c.rampedReps;
+      for (var r = 0; r < rows.length; r++) sum += rows[r].count * rampAt(c.ramp, first - back - rows[r].month);
+      list.push(sum);
+    }
+    return list;
   }
 
   // How many more hires close a gap, and the latest month each can start.
@@ -281,36 +338,53 @@
   }
 
   // One run of the plan with a given attainment and attrition.
-  function evaluate(c, attainment, attrition) {
-    var length = c.months;
-    var unit = unitBookings(c, attainment);
+  //   view  from planView(): the first month worked out, how many months,
+  //         what is already booked, and the sales cycle lag
+  function evaluate(c, view, attainment, attrition) {
+    var length = view.length;
+    var lag = view.lag;
+    var unit = unitBookings(c, attainment, view.first, length + lag);
     var rate = (attrition === null ? 0 : attrition) / 1200;
-    var path = walk(length, c.ramp, rate, c.backfill, groupsOf(c));
+    var path = walk(length, c.ramp, rate, c.backfill, groupsOf(c, view.first));
+    var earlier = before(c, view.first, lag);
     var months = [];
-    var total = 0;
+    var total = view.booked;
+    var planned = 0;
     for (var i = 0; i < length; i++) {
-      var bookings = path.ramped[i] * unit.units[i];
+      // The capacity behind this month's bookings: this month's own, or
+      // with a lag the capacity of the month that many months earlier.
+      var from = i - lag;
+      var source = from >= 0 ? path.ramped[from] : earlier[-from - 1];
+      var bookings = source * unit.units[i];
       total += bookings;
+      planned += bookings;
       months.push({
         offset: i,
-        month: c.startMonth === null ? null : c.startMonth + i,
+        month: view.first + i,
         reps: path.reps[i],
         ramped: path.ramped[i],
         leavers: path.leavers[i],
         refills: path.refills[i],
         factor: unit.factors[i],
         unit: unit.units[i],
+        source: source,
+        sourceMonth: view.first + from,
         bookings: bookings,
         cumulative: total,
         left: c.target === null ? null : Math.max(0, c.target - total),
       });
     }
+    // What the capacity of the last `lag` months would book after the period.
+    var after = 0;
+    for (var late = Math.max(0, length - lag); late < length; late++) after += path.ramped[late] * unit.units[late + lag];
     var hasTarget = c.target !== null && c.target > 0;
     var difference = hasTarget ? c.target - total : null;
     var short = hasTarget && difference >= HALF_UNIT;
     var result = {
       months: months,
       total: total,
+      planned: planned,
+      after: after,
       unit: unit,
       hasTarget: hasTarget,
       short: short,
@@ -323,10 +397,11 @@
       for (var s = 0; s < length; s++) {
         var alone = walk(length, c.ramp, rate, c.backfill, [{ start: s, size: 1, ramped: false }]);
         var value = 0;
-        for (var j = 0; j < length; j++) value += alone.ramped[j] * unit.units[j];
+        // Only the bookings that land inside the period count.
+        for (var j = 0; j + lag < length; j++) value += alone.ramped[j] * unit.units[j + lag];
         values.push(value);
       }
-      var earliest = c.earliestHire === null || c.startMonth === null ? 0 : Math.max(0, c.earliestHire - c.startMonth);
+      var earliest = c.earliestHire === null ? 0 : Math.max(0, c.earliestHire - view.first);
       result.hire = hirePlan(difference, values, earliest);
     }
     return result;
@@ -336,6 +411,7 @@
   function brief(run) {
     return {
       total: run.total,
+      after: run.after,
       gap: run.gap,
       surplus: run.surplus,
       short: run.short,
@@ -348,7 +424,8 @@
 
   // inputs: { startMonth, months, target, quota, attainment, ramp, rampedReps,
   //           team, hires, attrition, backfill, season, nonSelling,
-  //           earliestHire, whatIfAttainment, whatIfAttrition }
+  //           earliestHire, whatIfAttainment, whatIfAttrition, booked,
+  //           planMonth, lag }
   // Anything missing, negative, not a number or over its cap counts as blank.
   function calculate(raw) {
     var c = clean(raw);
@@ -359,14 +436,22 @@
     var result = { inputs: c, ready: missing.length === 0, missing: missing };
     if (!result.ready) return result;
 
-    var run = evaluate(c, c.attainment, c.attrition);
+    var view = planView(c);
+    var length = view.length;
+    var run = evaluate(c, view, c.attainment, c.attrition);
     Object.keys(run).forEach(function (key) {
       result[key] = run[key];
     });
     result.endMonth = c.startMonth + c.months - 1;
+    // The first month worked out: the first month of the period, or the
+    // planning month when there is one inside the period.
+    result.firstMonth = view.first;
+    result.length = length;
+    result.planning = { state: view.state, noMonth: view.noMonth, skipped: view.skipped, booked: view.booked };
+    result.lag = view.lag;
     result.repMonth = run.unit.base;
     result.startReps = run.months[0].reps;
-    result.endReps = run.months[c.months - 1].reps;
+    result.endReps = run.months[length - 1].reps;
     var leavers = 0;
     var refills = 0;
     var ramped = 0;
@@ -377,7 +462,7 @@
     });
     result.leavers = leavers;
     result.refills = refills;
-    result.averageRamped = ramped / c.months;
+    result.averageRamped = ramped / length;
 
     // Rows that fall after the period ends do nothing in it.
     var after = function (row) {
@@ -387,8 +472,8 @@
     result.earliestOutside = c.earliestHire !== null && c.earliestHire > result.endMonth;
 
     result.whatIf = {
-      attainment: c.whatIfAttainment === null ? null : brief(evaluate(c, c.whatIfAttainment, c.attrition)),
-      attrition: c.whatIfAttrition === null ? null : brief(evaluate(c, c.attainment, c.whatIfAttrition)),
+      attainment: c.whatIfAttainment === null ? null : brief(evaluate(c, view, c.whatIfAttainment, c.attrition)),
+      attrition: c.whatIfAttrition === null ? null : brief(evaluate(c, view, c.attainment, c.whatIfAttrition)),
     };
     result.asTyped = brief(run);
     return result;
@@ -402,6 +487,7 @@
     MAX_ROWS: MAX_ROWS,
     MAX_ATTAINMENT: MAX_ATTAINMENT,
     MAX_BACKFILL: MAX_BACKFILL,
+    MAX_LAG: MAX_LAG,
     MAX_WEIGHT: MAX_WEIGHT,
     MIN_MONTH: MIN_MONTH,
     MAX_MONTH: MAX_MONTH,
