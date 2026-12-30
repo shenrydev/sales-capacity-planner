@@ -1,0 +1,1211 @@
+// Guards the promises in SECURITY.md so a later change cannot quietly break them.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const root = path.join(__dirname, "..");
+const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
+const scripts = ["guard.js", "format.js", "parse.js", "capacity.js", "share.js", "csv.js", "report.js", "chart.js", "sample.js", "app.js"];
+const pure = ["format.js", "parse.js", "capacity.js", "share.js", "csv.js", "report.js", "sample.js"];
+const html = read("index.html");
+
+const SITE = "https://shenrydev.github.io/sales-capacity-planner/";
+const EXAMPLE_LINK =
+  "#v=1&cur=USD&st=2027-01&eh=2027-03&n=12&t=6800000&q=900000&a=80&rr=5&at=15&bf=2&ns=8&wa=70&wt=25&rp=0_25_50_75_100" +
+  "&se=0.8_0.9_1.1_0.9_1_1.2_0.8_0.7_1.1_1_1.1_1.4&tm=2026-11x2_2026-12x1&hi=2027-02x1_2027-04x1";
+const EXAMPLE_VERDICT = "Short by $1,067,281. You need 3 more hires starting in Mar 2027 (2.64 before rounding up).";
+const START_VERDICT = "Type the first month of the period, the quota for a ramped rep and the attainment you expect to see the plan.";
+
+// Every file in the project, apart from what git and the editor keep.
+function listFiles(dir, prefix) {
+  let found = [];
+  fs.readdirSync(dir, { withFileTypes: true }).forEach((entry) => {
+    if (entry.name === ".git" || entry.name === "node_modules") return;
+    const name = prefix ? prefix + "/" + entry.name : entry.name;
+    if (entry.isDirectory()) found = found.concat(listFiles(path.join(dir, entry.name), name));
+    else found.push(name);
+  });
+  return found.sort();
+}
+const files = listFiles(root, "");
+const textFiles = files.filter((name) => !/\.png$/.test(name));
+const policyOf = () => html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)[1];
+
+test("the page forbids all network requests and unsafe script sinks", () => {
+  const policy = policyOf();
+  assert.match(policy, /default-src 'none'/);
+  assert.match(policy, /script-src 'self'(;|$)/);
+  assert.match(policy, /require-trusted-types-for 'script'/);
+  assert.doesNotMatch(policy, /unsafe-inline|unsafe-eval|https?:|\*/);
+});
+
+test("the policy is exactly the one the series uses, with nothing loosened", () => {
+  assert.equal(
+    policyOf(),
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+  );
+  assert.equal(html.match(/Content-Security-Policy/g).length, 1);
+});
+
+test("the policy allows no connections, frames, fonts, media, objects or workers", () => {
+  assert.doesNotMatch(policyOf(), /connect-src|frame-src|child-src|font-src|media-src|object-src|worker-src|manifest-src/);
+});
+
+test("the policy comes before anything the page loads", () => {
+  assert.ok(html.indexOf("Content-Security-Policy") < html.indexOf("<link"));
+  assert.ok(html.indexOf("Content-Security-Policy") < html.indexOf("<script"));
+});
+
+test("the page sends no referrer when a link is followed", () => {
+  assert.match(html, /<meta name="referrer" content="no-referrer" \/>/);
+});
+
+test("the page loads nothing from another site", () => {
+  const loaded = [...html.matchAll(/<(?:script|link|img|iframe)[^>]*\s(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(loaded.length > 0);
+  for (const url of loaded) assert.doesNotMatch(url, /^(https?:)?\/\//, `${url} is loaded from another site`);
+});
+
+test("everything the page loads is a file in the project", () => {
+  const loaded = [...html.matchAll(/<(?:script|link)[^>]*\s(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(loaded, ["style.css"].concat(scripts));
+  loaded.forEach((name) => assert.ok(files.includes(name), name));
+});
+
+test("the page has no images, frames, forms that post, or embedded objects", () => {
+  assert.doesNotMatch(html, /<(img|iframe|object|embed|video|audio|source|base)\b/i);
+  assert.doesNotMatch(html, /\saction\s*=|\smethod\s*=|<input[^>]*type="(submit|hidden|image|password|email|file)"/i);
+  assert.doesNotMatch(html, /<button(?![^>]*type="button")/);
+});
+
+test("the page takes no file and no control has a name to post under", () => {
+  assert.doesNotMatch(html, /type="file"/);
+  assert.doesNotMatch(html, /<(input|select|textarea|button|form)\b[^>]*\sname=/);
+  for (const name of scripts) assert.doesNotMatch(read(name), /FileReader|readAsText|readAsDataURL|\.files\b|["']file["']/, name);
+});
+
+test("the page has no inline scripts, handlers, or styles", () => {
+  assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)[^>]*>/);
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
+  assert.doesNotMatch(html, /\sstyle\s*=|<style/i);
+});
+
+test("the frame guard runs before every other script", () => {
+  const order = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(order, scripts);
+  assert.ok(html.indexOf('<script src="guard.js">') < html.indexOf("<body"));
+});
+
+test("the page stays hidden until the frame guard says it is the top page", () => {
+  const css = read("style.css");
+  assert.match(css, /main \{\s*visibility: hidden;\s*\}/);
+  assert.match(css, /\.ready main \{\s*visibility: visible;\s*\}/);
+  assert.match(css, /\.framed main \{\s*display: none;\s*\}/);
+  assert.match(read("guard.js"), /framed = window\.top !== window\.self/);
+});
+
+test("the frame guard hides the page when it is framed and shows it when it is not", () => {
+  const run = (top, self) => {
+    const document = { documentElement: { className: "" } };
+    const window = { self };
+    Object.defineProperty(window, "top", { get: top });
+    vm.runInNewContext(read("guard.js"), { window, document });
+    return document.documentElement.className;
+  };
+  const self = {};
+  assert.equal(run(() => self, self), "ready");
+  assert.equal(run(() => ({}), self), "framed");
+  assert.equal(
+    run(() => {
+      throw new Error("blocked");
+    }, self),
+    "framed"
+  );
+});
+
+test("scripts never build HTML from text, run text as code, store data, or call out", () => {
+  const banned =
+    /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function|localStorage|sessionStorage|indexedDB|document\.cookie|\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|\bimport\s*\(/;
+  for (const name of scripts) assert.doesNotMatch(read(name), banned, `${name} uses a banned API`);
+  assert.doesNotMatch(html, banned);
+});
+
+test("scripts open no windows, workers, sockets or channels", () => {
+  const banned =
+    /window\.open|postMessage|new Worker|SharedWorker|serviceWorker|RTCPeerConnection|BroadcastChannel|new Image|\.src\s*=|setAttribute\(\s*["']src["']|require\s*\(/;
+  for (const name of scripts) assert.doesNotMatch(read(name), banned, `${name} uses a banned API`);
+});
+
+test("scripts never run a string on a timer", () => {
+  for (const name of scripts) {
+    assert.doesNotMatch(read(name), /set(Timeout|Interval)\(\s*["'`]/, name);
+    assert.doesNotMatch(read(name), /setInterval/, name);
+  }
+});
+
+test("scripts never set inline styles, which the policy would block", () => {
+  const banned = /\.style\b|cssText|setAttribute\(\s*["']style["']|createElement\(\s*["']style["']\)/;
+  for (const name of scripts) assert.doesNotMatch(read(name), banned, `${name} sets a style from script`);
+});
+
+test("text is only ever placed on the page as plain text", () => {
+  const app = read("app.js");
+  // Every node is built by one helper that sets textContent.
+  assert.match(app, /node\.textContent = text/);
+  for (const name of scripts) {
+    assert.doesNotMatch(read(name), /createContextualFragment|DOMParser|srcdoc|\.setHTML|document\.execCommand\(\s*["']insertHTML|createHTML|trustedTypes/, name);
+  }
+});
+
+test("only the page script, the chart and the frame guard touch the page", () => {
+  pure.forEach((name) => {
+    assert.doesNotMatch(read(name), /\bdocument\b|\bwindow\b|\bnavigator\b|\blocation\b|\bhistory\b|FileReader|\bBlob\b/, name);
+  });
+});
+
+test("the page never reads the device clock, so the same inputs always give the same answer", () => {
+  for (const name of scripts) assert.doesNotMatch(read(name), /new Date|Date\.now|performance\.now|Math\.random/, name);
+});
+
+test("a shared link is read by one function that only accepts the fixed keys and plain numbers", () => {
+  const app = read("app.js");
+  const reader = app.slice(app.indexOf("function readHash()"), app.indexOf("applyValues({ ramp: RAMP_EXAMPLE });"));
+  assert.ok(reader.length > 0);
+  // The fragment goes straight to the strict reader and nowhere else.
+  assert.match(reader, /var values = Share\.decode\(location\.hash\);/);
+  assert.match(reader, /if \(values === null\) return false;/);
+  assert.equal(app.match(/location\.hash/g).length, 1);
+  assert.doesNotMatch(app, /location\.search|URLSearchParams|decodeURI|unescape|document\.referrer|document\.URL|window\.name/);
+  const share = read("share.js");
+  assert.match(share, /var NUMBER = \/\^\\d\{1,13\}\(\\\.\\d\{1,4\}\)\?\$\/;/);
+  assert.match(share, /var MONTH = \/\^\(\\d\{4\}\)-\(\\d\{2\}\)\$\/;/);
+  assert.match(share, /if \(!\/\^\[a-zA-Z0-9=&\._\\-\]\+\$\/\.test\(text\)\) return null;/);
+  assert.match(share, /if \(read === null\) return null;/);
+  assert.match(share, /\} else return null;/);
+  assert.doesNotMatch(share, /decodeURI|unescape|JSON\.parse|atob/);
+});
+
+test("values from a link reach the fields only as numbers, months and a listed currency, written out again", () => {
+  const app = read("app.js");
+  const apply = app.slice(app.indexOf("function numberText(value)"), app.indexOf("// Fills the fields from a shared link"));
+  assert.match(apply, /return typeof value === "number" && isFinite\(value\) \? String\(value\) : "";/);
+  assert.match(apply, /byId\("currency"\)\.value = Share\.CURRENCIES\.indexOf\(values\.currency\) === -1 \? "USD" : values\.currency;/);
+  assert.match(apply, /return \{ month: F\.isoMonth\(row\.month\), count: numberText\(row\.count\) \};/);
+  assert.doesNotMatch(apply, /textContent|setAttribute|placeholder/);
+  // Every value set on a field goes through one of the three writers.
+  const sets = [...apply.matchAll(/\.value = ([^;]+);/g)].map((m) => m[1]);
+  assert.deepEqual(sets, [
+    'Share.CURRENCIES.indexOf(values.currency) === -1 ? "USD" : values.currency',
+    "numberText(values[field[0]])",
+    "F.isoMonth(values[name])",
+    "listText(values.ramp)",
+    "listText(values.season)",
+  ]);
+});
+
+test("typing never changes the address, so the numbers stay out of browser history", () => {
+  const app = read("app.js");
+  assert.doesNotMatch(app, /pushState|location\.hash\s*=|location\.href\s*=|location\.assign|location\.replace|location\s*=/);
+  // The one allowed use removes a link's numbers from the address after reading them.
+  assert.equal(app.match(/replaceState/g).length, 1);
+  assert.match(app, /replaceState\(null, "", location\.href\.split\("#"\)\[0\]\)/);
+  for (const name of scripts.filter((item) => item !== "app.js")) assert.doesNotMatch(read(name), /replaceState|pushState|location/, name);
+});
+
+test("the page has no link that jumps to a part of itself, which would change the address", () => {
+  assert.doesNotMatch(html, /href="#/);
+});
+
+test("the link is only built when its button is pressed, from values already read as numbers", () => {
+  const app = read("app.js");
+  assert.equal(app.match(/inputsLink\(\)/g).length, 2);
+  const builder = app.slice(app.indexOf("function inputsLink()"), app.indexOf("function numberText(value)"));
+  assert.match(builder, /var inputs = readInputs\(\);/);
+  assert.match(builder, /return location\.href\.split\("#"\)\[0\] \+ "#" \+ Share\.encode\(inputs\);/);
+  assert.doesNotMatch(builder, /state\.|byId|\.value/);
+  assert.equal(app.match(/Share\.encode\(/g).length, 1);
+});
+
+test("the only web address a script puts in a link is a file it just built", () => {
+  const app = read("app.js");
+  assert.deepEqual(app.match(/\.href = [^;]+;/g), [".href = url;"]);
+  assert.match(app, /var url = URL\.createObjectURL\(blob\);/);
+  for (const name of scripts.filter((item) => item !== "app.js")) assert.doesNotMatch(read(name), /\.href\b/, name);
+});
+
+test("the page itself links to three fixed places, each with rel noopener", () => {
+  const links = [...html.matchAll(/<a\s([^>]*)>/g)].map((m) => m[1]);
+  assert.deepEqual(
+    links.map((attrs) => attrs.match(/href="([^"]+)"/)[1]),
+    [SITE, "https://seankhenry.com/?intent=project#contact", "https://github.com/shenrydev/sales-capacity-planner"]
+  );
+  links.forEach((attrs) => assert.match(attrs, /rel="noopener"/));
+  assert.doesNotMatch(html, /target="_blank"/);
+});
+
+test("the download is saved by one function under one fixed name", () => {
+  const app = read("app.js");
+  assert.equal(app.match(/\.download = /g).length, 1);
+  assert.match(app, /link\.download = fileName;/);
+  assert.match(app, /var CSV_NAME = "sales-capacity-plan\.csv";/);
+  assert.equal(app.match(/saveFile\(/g).length, 2);
+  assert.equal(app.match(/new Blob\(/g).length, 1);
+});
+
+test("the CSV download goes through the writer that makes formula cells safe", () => {
+  const app = read("app.js");
+  assert.match(app, /saveFile\("\\ufeff" \+ Csv\.serialize\(rows\), "text\/csv;charset=utf-8", CSV_NAME/);
+  assert.equal(app.match(/Csv\.serialize\(/g).length, 1);
+  assert.match(read("csv.js"), /return \/\^\[=\+\\-@\\t\\r\]\/\.test\(text\) \? "'" \+ text : text;/);
+});
+
+test("the page writes to the clipboard when asked and never reads it", () => {
+  for (const name of scripts) assert.doesNotMatch(read(name), /readText|clipboard\.read|["']paste["']|["']drop["']|dataTransfer/, name);
+  assert.equal(read("app.js").match(/clipboard\.writeText\(/g).length, 1);
+});
+
+test("the only attributes a script sets are a fixed, harmless few", () => {
+  const allowed = ["for", "scope", "readonly", "aria-label"];
+  const names = [];
+  ["app.js", "chart.js"].forEach((name) => {
+    [...read(name).matchAll(/setAttribute\(\s*"([^"]+)"/g)].forEach((m) => names.push(m[1]));
+  });
+  assert.ok(names.length > 0);
+  names.forEach((name) => assert.ok(allowed.includes(name), `setAttribute("${name}")`));
+  // The one attribute set from a variable is in the chart, from its own fixed list.
+  assert.equal(read("app.js").match(/setAttribute\((?!")/g), null);
+});
+
+test("an element id made by a script is a fixed word and a position, never typed text", () => {
+  const app = read("app.js");
+  const ids = [...app.matchAll(/rowField\(([^,]+),/g)].map((m) => m[1]).filter((id) => id !== "id");
+  assert.deepEqual(ids, ['kind + "-month-" + index', 'kind + "-count-" + index']);
+  assert.equal(app.match(/\.id = /g).length, 1);
+  // The word is one of two, fixed in the script.
+  const kinds = [...app.matchAll(/(?:buildRows|addRow|readRows)\(([^)]*)\)/g)].map((m) => m[1]);
+  kinds.forEach((kind) => assert.ok(['"team"', '"hire"', "kind"].includes(kind), kind));
+  assert.match(app, /var state = \{ team: \[\], hire: \[\] \};/);
+});
+
+test("the chart sets its own attributes from a fixed list and its lengths from clamped numbers", () => {
+  const chart = read("chart.js");
+  assert.match(chart, /function clamp\(percent\)/);
+  assert.match(chart, /width: clamp\(\(row\.value \/ top\) \* 100\)/);
+  assert.match(chart, /var kind = KINDS\[row\.kind === "bar-target" \? 1 : 0\];/);
+  assert.match(chart, /class: "bar-fill " \+ kind,/);
+  const keys = [...chart.matchAll(/[{,]\s*"?([a-zA-Z-]+[a-zA-Z0-9]*)"?:/g)].map((m) => m[1]);
+  const allowed = ["class", "viewBox", "preserveAspectRatio", "aria-hidden", "focusable", "x", "y", "width", "height", "draw"];
+  keys.forEach((key) => assert.ok(allowed.includes(key), `chart attribute ${key}`));
+});
+
+test("there are no dependencies to compromise", () => {
+  const pkg = JSON.parse(read("package.json"));
+  assert.equal(pkg.dependencies, undefined);
+  assert.equal(pkg.devDependencies, undefined);
+  assert.equal(pkg.optionalDependencies, undefined);
+  assert.equal(pkg.peerDependencies, undefined);
+  assert.deepEqual(pkg.scripts, { test: "node --test" });
+  assert.deepEqual(Object.keys(pkg).sort(), ["description", "license", "name", "private", "scripts", "version"]);
+});
+
+test("there is no lock file, no installed package folder and no build output", () => {
+  ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "node_modules", "dist", "build"].forEach((name) => {
+    assert.equal(fs.existsSync(path.join(root, name)), false, name);
+  });
+});
+
+test("the list of files in the project is pinned", () => {
+  assert.deepEqual(files, [
+    ".gitattributes",
+    ".github/ISSUE_TEMPLATE/bug_report.md",
+    ".github/ISSUE_TEMPLATE/config.yml",
+    ".github/ISSUE_TEMPLATE/feature_request.md",
+    ".github/dependabot.yml",
+    ".github/workflows/test.yml",
+    "CONTRIBUTING.md",
+    "LICENSE",
+    "README.md",
+    "SECURITY.md",
+    "app.js",
+    "capacity.js",
+    "chart.js",
+    "csv.js",
+    "format.js",
+    "guard.js",
+    "index.html",
+    "package.json",
+    "parse.js",
+    "report.js",
+    "sample.js",
+    "screenshot.png",
+    "share.js",
+    "style.css",
+    "test/capacity.test.js",
+    "test/csv.test.js",
+    "test/format.test.js",
+    "test/parse.test.js",
+    "test/report.test.js",
+    "test/sample.test.js",
+    "test/security.test.js",
+    "test/share.test.js",
+  ]);
+});
+
+test("the tests load only Node's own modules and the project's own files", () => {
+  files.filter((name) => name.startsWith("test/")).forEach((name) => {
+    [...read(name).matchAll(/require\("([^"]+)"\)/g)].forEach((m) => {
+      assert.match(m[1], /^(node:(test|assert\/strict|fs|path|vm)|\.\.\/[a-z]+\.js)$/, `${name} requires ${m[1]}`);
+    });
+  });
+});
+
+test("the test workflow is pinned to a commit, read-only, and runs on Linux and Windows", () => {
+  const workflow = read(".github/workflows/test.yml");
+  const uses = [...workflow.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
+  assert.equal(uses.length, 1);
+  assert.match(uses[0], /^actions\/checkout@[0-9a-f]{40}$/);
+  assert.match(workflow, /permissions:\s*\n\s*contents: read/);
+  assert.match(workflow, /persist-credentials: false/);
+  assert.match(workflow, /os: \[ubuntu-latest, windows-latest\]/);
+  assert.match(workflow, /- run: node --test/);
+});
+
+test("no file in the project has a long dash", () => {
+  for (const name of textFiles) {
+    const text = read(name);
+    assert.ok(!text.includes(String.fromCharCode(0x2014)), `${name} has an em dash`);
+    assert.ok(!text.includes(String.fromCharCode(0x2013)), `${name} has an en dash`);
+  }
+});
+
+test("no file name has a character that Windows refuses", () => {
+  files.forEach((name) => assert.match(name, /^[A-Za-z0-9._\/-]+$/, name));
+});
+
+test("the styles set no fixed width that could push a narrow screen sideways", () => {
+  const css = read("style.css");
+  assert.doesNotMatch(css, /(^|[\s;{])(min-)?width:\s*\d{3,}px/);
+  assert.doesNotMatch(css, /@import|url\(|expression\(|javascript:/i);
+});
+
+test("the printed page leaves out the inputs and the buttons", () => {
+  const css = read("style.css");
+  const print = css.slice(css.indexOf("@media print"));
+  assert.match(print, /\.no-print,[^{]*\{\s*display: none;/);
+  assert.match(html, /<section id="plan" class="panel no-print"/);
+  assert.match(html, /<div class="actions no-print">/);
+  assert.match(read("app.js"), /window\.print\(\);/);
+});
+
+test("every control on the page has a label, and every button has words on it", () => {
+  const ids = [...html.matchAll(/<(?:input|select|textarea|progress)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids, [
+    "currency", "target", "start", "months", "quota", "attainment", "ramp", "nonSelling", "season", "rampedReps", "attrition", "backfill",
+    "earliestHire", "whatIfAttainment", "whatIfAttrition", "copy-text",
+  ]);
+  ids.forEach((id) => assert.match(html, new RegExp(`<label for="${id}"`), `${id} has no label`));
+  const buttons = [...html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/g)];
+  assert.equal(buttons.length, 8);
+  buttons.forEach((m) => {
+    assert.ok(m[1].trim().length > 3, m[0]);
+    assert.match(m[0], /type="button"/);
+  });
+});
+
+test("every input a script adds to a row gets a label that points at it", () => {
+  const app = read("app.js");
+  const builder = app.slice(app.indexOf("function rowField("), app.indexOf("// Builds the rows of one list again"));
+  assert.match(builder, /var label = make\("label", "", labelText\);/);
+  assert.match(builder, /label\.setAttribute\("for", id\);/);
+  assert.match(builder, /input\.id = id;/);
+});
+
+test("every message that describes a field is on the page", () => {
+  const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  [...html.matchAll(/aria-(?:describedby|labelledby)="([^"]+)"/g)].forEach((m) => {
+    m[1].split(" ").forEach((id) => assert.ok(ids.has(id), id));
+  });
+});
+
+test("no id is used twice on the page", () => {
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test("the page says in plain words that it predicts nothing and uses no benchmarks", () => {
+  const flat = html.replace(/\s+/g, " ");
+  assert.match(flat, /Arithmetic on the numbers you typed\. It predicts nothing and uses no benchmarks: the quota, attainment, ramp and attrition are your own\. It is not a forecast\./);
+  assert.match(flat, /It predicts nothing and has no built-in benchmarks: every rate is your own\./);
+  assert.match(read("report.js"), /It predicts nothing and uses no benchmarks/);
+});
+
+test("the ramp the page starts with is labelled as an example to edit, not a standard", () => {
+  const flat = html.replace(/\s+/g, " ");
+  assert.match(flat, /The list that starts in this field is an example to edit, not a standard\./);
+  assert.match(read("app.js"), /\/\/ The ramp the page starts with\. It is an example to edit, not a standard\.\n  var RAMP_EXAMPLE = \[0, 25, 50, 75, 100\];/);
+});
+
+test("the page says the link holds the numbers typed and that anyone sent it can read them", () => {
+  assert.match(html.replace(/\s+/g, " "), /The link holds every number you typed, after the # in the address\. Anyone you send it to can read them\./);
+});
+
+test("no number is presented as a benchmark, and no field comes filled in by the page's markup", () => {
+  for (const name of ["index.html", "README.md", "report.js", "app.js", "sample.js"]) {
+    assert.doesNotMatch(read(name), /industry (average|standard)|on average,? (teams|companies|reps)|studies show|research shows|best in class|most (teams|companies|reps) (need|have|close|ramp)|typical(ly)? /i, name);
+  }
+  assert.doesNotMatch(html, /<input[^>]*\svalue="/);
+  assert.doesNotMatch(html, /placeholder="/);
+});
+
+test("the page and the docs carry no prices and no sales pitch beyond the one footer line", () => {
+  for (const name of ["index.html", "README.md", "SECURITY.md", "CONTRIBUTING.md"]) {
+    assert.doesNotMatch(read(name), /hire me|book a call|pricing|per month|discount|limited time|free trial|sign up/i, name);
+  }
+  assert.equal(html.match(/Talk to Sean Henry/g).length, 1);
+});
+
+// A stand-in for the page, with just enough of the DOM to run the page's
+// scripts in Node. It records every element the scripts make and every
+// attribute they set, so the tests below can check where text ends up.
+function openPage(hash, options) {
+  const made = [];
+  const downloads = [];
+  const blobs = new Map();
+  const byId = {};
+  const copied = [];
+  const focused = [];
+  let printed = 0;
+  class Node {
+    constructor(tag) {
+      this.tagName = tag;
+      this.children = [];
+      this.attributes = {};
+      this.listeners = {};
+      this.text = "";
+      this.value = "";
+      this.hidden = false;
+      this.className = "";
+      made.push(this);
+    }
+    set id(value) {
+      this.idValue = value;
+      byId[value] = this;
+    }
+    get id() {
+      return this.idValue;
+    }
+    set textContent(value) {
+      this.children = [];
+      this.text = String(value);
+    }
+    get textContent() {
+      return this.text + this.children.map((child) => child.textContent).join("");
+    }
+    get firstChild() {
+      return this.children[0] || null;
+    }
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    }
+    removeChild(child) {
+      this.children = this.children.filter((item) => item !== child);
+    }
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+    }
+    addEventListener(type, handler) {
+      (this.listeners[type] = this.listeners[type] || []).push(handler);
+    }
+    fire(type, event) {
+      (this.listeners[type] || []).forEach((handler) => handler(event || { target: this }));
+    }
+    focus() {
+      focused.push(this.id);
+    }
+    select() {}
+    click() {
+      if (this.tagName === "a") downloads.push({ name: this.download, text: blobs.get(this.href) });
+      else this.fire("click");
+    }
+  }
+  // The elements index.html already holds.
+  [...html.matchAll(/<([a-z0-9]+)\b[^>]*\sid="([^"]+)"[^>]*>/g)].forEach((m) => {
+    const node = new Node(m[1]);
+    node.id = m[2];
+    if (/\shidden(\s|>|\/)/.test(m[0])) node.hidden = true;
+  });
+  byId.currency.value = "USD";
+  const location = { href: SITE + (hash || ""), hash: hash || "" };
+  const replaced = [];
+  const windowListeners = {};
+  const noClipboard = options && options.noClipboard;
+  const context = {
+    document: {
+      body: new Node("body"),
+      getElementById: (id) => byId[id] || null,
+      createElement: (tag) => new Node(tag),
+      createElementNS: (ns, tag) => new Node(tag),
+      execCommand: () => false,
+    },
+    location,
+    history: {
+      replaceState: (state, title, url) => {
+        replaced.push(url);
+        location.href = url;
+        location.hash = "";
+      },
+    },
+    navigator: noClipboard ? {} : { clipboard: { writeText: (text) => (copied.push(text), { then: (done) => done() }) } },
+    setTimeout: () => 0,
+    Blob: function (parts) {
+      this.text = parts.join("");
+    },
+    URL: {
+      createObjectURL: (blob) => {
+        const url = "blob:" + blobs.size;
+        blobs.set(url, blob.text);
+        return url;
+      },
+      revokeObjectURL: () => {},
+    },
+  };
+  context.window = context;
+  context.globalThis = context;
+  context.addEventListener = (type, handler) => (windowListeners[type] = handler);
+  context.print = () => (printed += 1);
+  vm.createContext(context);
+  scripts.slice(1).forEach((name) => vm.runInContext(read(name), context, { filename: name }));
+  const get = (id) => byId[id];
+  return {
+    get,
+    made,
+    downloads,
+    copied,
+    replaced,
+    focused,
+    location,
+    printed: () => printed,
+    text: (id) => get(id).textContent,
+    click: (id) => get(id).click(),
+    type: (id, value) => {
+      get(id).value = value;
+      get(id).fire("input");
+    },
+    rows: (id) => get(id).children.map((row) => row.children.map((cell) => cell.textContent)),
+    openLink: (fragment) => {
+      location.hash = fragment;
+      location.href = location.href.split("#")[0] + fragment;
+      windowListeners.hashchange();
+    },
+  };
+}
+
+
+// Ten ramped reps who each book 100,000 a month, against a target they miss.
+const QUICK = { start: "2027-01", quota: "1,200,000", attainment: "100", rampedReps: "10", target: "13,500,000" };
+const QUICK_VERDICT = "Short by $1,500,000. You need 2 more hires starting in Jan 2027 (1.58 before rounding up).";
+function typeQuick(page, values) {
+  Object.keys(values || QUICK).forEach((id) => page.type(id, (values || QUICK)[id]));
+}
+const FIELDS = ["target", "start", "months", "quota", "attainment", "nonSelling", "season", "rampedReps", "attrition", "backfill", "earliestHire", "whatIfAttainment", "whatIfAttrition"];
+
+test("a fresh page has empty fields, the example ramp, one empty row in each list, no results and an unchanged address", () => {
+  const page = openPage();
+  FIELDS.forEach((id) => assert.equal(page.get(id).value, "", id));
+  assert.equal(page.get("ramp").value, "0, 25, 50, 75, 100");
+  assert.equal(page.get("team-rows").children.length, 1);
+  assert.equal(page.get("hire-rows").children.length, 1);
+  assert.equal(page.get("team-month-0").value, "");
+  assert.equal(page.get("hire-count-0").value, "");
+  assert.equal(page.text("verdict"), START_VERDICT);
+  assert.equal(page.get("results-body").hidden, true);
+  assert.deepEqual(page.replaced, []);
+});
+
+test("typing the basics updates the results and never touches the address", () => {
+  const page = openPage();
+  typeQuick(page);
+  // With the example ramp a January hire adds 0 + 0.25 + 0.5 + 0.75 + 8 = 9.5 months: 950,000.
+  assert.equal(page.text("verdict"), QUICK_VERDICT);
+  assert.equal(page.get("results-body").hidden, false);
+  assert.deepEqual([0, 1, 2, 3].map((i) => page.text("card-" + i + "-label") + ": " + page.text("card-" + i)), [
+    "Expected bookings: $12,000,000", "Gap to target: $1,500,000", "More hires needed: 2", "New hires start in: Jan 2027",
+  ]);
+  assert.equal(page.get("month-rows").children.length, 12);
+  assert.deepEqual(page.rows("month-rows")[0], ["Jan 2027", "10", "10", "$1,000,000", "$1,000,000", "$12,500,000"]);
+  assert.equal(page.text("months-help"), "The period runs from Jan 2027 to Dec 2027.");
+  assert.equal(page.get("whatif-results").hidden, true);
+  assert.equal(page.get("start-wrap").hidden, false);
+  assert.equal(page.get("schedule-wrap").hidden, false);
+  assert.deepEqual(page.replaced, []);
+  assert.equal(page.location.hash, "");
+  assert.equal(page.location.href, SITE);
+});
+
+test("the working is shown on the page, one step to a line", () => {
+  const page = openPage();
+  typeQuick(page);
+  assert.deepEqual(page.get("working").children.map((line) => line.textContent), [
+    "One fully ramped rep, in an average month: $1,200,000 / 12 x 100% = $100,000.",
+    "Expected bookings in Jan 2027: 10 ramped-equivalent reps x $100,000 = $1,000,000.",
+    "The period: the months add up to $12,000,000. $13,500,000 - $12,000,000 = $1,500,000 short.",
+    "More hires: one hire starting in Jan 2027 adds $950,000 by the end of the period. $1,500,000 / $950,000 = 1.58, rounded up to 2.",
+  ]);
+});
+
+test("results appear with no target, and the hiring tables wait for one", () => {
+  const page = openPage();
+  typeQuick(page, { start: "Jan 2027", quota: "1200000", attainment: "100", rampedReps: "10" });
+  assert.equal(page.text("verdict"), "Expected bookings for Jan 2027 to Dec 2027 are $12,000,000. Type a target to see the gap.");
+  assert.equal(page.get("results-body").hidden, false);
+  assert.equal(page.get("start-wrap").hidden, true);
+  assert.equal(page.get("schedule-wrap").hidden, true);
+  assert.equal(page.text("hire-note"), "Type a bookings target to see how many more hires it takes.");
+});
+
+test("an empty ramp means fully ramped from the first month", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("ramp", "");
+  assert.equal(page.text("verdict"), "Short by $1,500,000. You need 2 more hires starting in Jan 2027 (1.25 before rounding up).");
+});
+
+test("a row of reps who are still ramping counts at the right point of the ramp", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("team-month-0", "2026-11");
+  // Half a row is left out, and the page says so.
+  assert.equal(page.text("team-error"), "Row 1 needs a start month, such as 2027-03, and a count above zero. Left out until then.");
+  assert.equal(page.get("team-error").hidden, false);
+  page.type("team-count-0", "2");
+  assert.equal(page.get("team-error").hidden, true);
+  // Two reps at 50%, 75%, then 100%: 11.25 months each.
+  assert.deepEqual(page.rows("month-rows")[0].slice(0, 3), ["Jan 2027", "12", "11"]);
+  assert.equal(page.text("verdict"), "On plan. Expected bookings of $14,250,000 are $750,000 over the target. No more hires are needed.");
+  assert.equal(page.text("card-1-label"), "Over target by");
+  assert.equal(page.get("start-wrap").hidden, true);
+});
+
+test("rows can be added and taken away, and focus follows", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.click("add-hire");
+  assert.equal(page.get("hire-rows").children.length, 2);
+  assert.equal(page.focused[page.focused.length - 1], "hire-month-1");
+  page.type("hire-month-1", "Mar 2027");
+  page.type("hire-count-1", "1");
+  // A March hire: 0, 0.25, 0.5, 0.75 and 6 full months = 7.5 months.
+  assert.equal(page.rows("measure-rows")[2][1], "$12,750,000");
+  // The labels and the button name the row.
+  const row = page.get("hire-rows").children[1];
+  assert.deepEqual(row.children.map((node) => node.textContent), ["Planned hire 2 start month", "Planned hire 2 count", "Remove"]);
+  assert.equal(row.children[0].children[0].attributes.for, "hire-month-1");
+  assert.equal(row.children[2].attributes["aria-label"], "Remove planned hire 2");
+  assert.equal(row.children[2].type, "button");
+  row.children[2].click();
+  assert.equal(page.get("hire-rows").children.length, 1);
+  assert.equal(page.rows("measure-rows")[2][1], "$12,000,000");
+  assert.equal(page.focused[page.focused.length - 1], "add-hire");
+  // Taking away the last row leaves one empty row.
+  page.get("hire-rows").children[0].children[2].click();
+  assert.equal(page.get("hire-rows").children.length, 1);
+  assert.equal(page.get("hire-month-0").value, "");
+});
+
+test("a list takes 30 rows and says so at the 31st", () => {
+  const page = openPage();
+  for (let i = 0; i < 29; i++) page.click("add-team");
+  assert.equal(page.get("team-rows").children.length, 30);
+  assert.equal(page.get("team-error").hidden, true);
+  page.click("add-team");
+  assert.equal(page.get("team-rows").children.length, 30);
+  assert.equal(page.text("team-error"), "This list takes 30 rows at most.");
+});
+
+test("rows that cannot be read are named by their number and left out", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.click("add-team");
+  page.click("add-team");
+  page.type("team-month-0", "2026-12");
+  page.type("team-count-0", "1");
+  page.type("team-month-1", "someday");
+  page.type("team-count-1", "1");
+  page.type("team-month-2", "2026-12");
+  page.type("team-count-2", "0");
+  assert.equal(page.text("team-error"), "Rows 2, 3 each need a start month, such as 2027-03, and a count above zero. Left out until then.");
+  assert.deepEqual(page.rows("month-rows")[0].slice(0, 3), ["Jan 2027", "11", "10.25"]);
+});
+
+test("rows that start after the period are named in a note", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("hire-month-0", "2028-02");
+  page.type("hire-count-0", "3");
+  assert.equal(page.text("outside-note"), "Left out: 1 planned hire row starts after the period ends.");
+  assert.equal(page.rows("measure-rows")[2][1], "$12,000,000");
+});
+
+for (const [id, value, message] of [
+  ["target", "abc", "Use a number of zero or more."],
+  ["quota", "-5", "Use a number of zero or more."],
+  ["quota", "<script>alert(1)</script>", "Use a number of zero or more."],
+  ["target", "99999999999999", "That is more than this tool can use."],
+  ["attainment", "1001", "Use a percent from 0 to 1,000."],
+  ["nonSelling", "101", "Use a percent from 0 to 100."],
+  ["attrition", "150", "Use a percent from 0 to 100."],
+  ["whatIfAttrition", "-20", "Use a number of zero or more."],
+  ["whatIfAttainment", "twenty", "Use a number of zero or more."],
+  ["rampedReps", "100001", "That is more than this tool can use."],
+  ["months", "0", "Use a whole number from 1 to 36."],
+  ["months", "37", "Use a whole number from 1 to 36."],
+  ["months", "6.5", "Use a whole number from 1 to 36."],
+  ["backfill", "1.5", "Use a whole number from 0 to 36."],
+  ["backfill", "x", "Use a whole number from 0 to 36."],
+  ["start", "2027-13", "Use a year and a month, such as 2027-03 or Mar 2027."],
+  ["earliestHire", "soon", "Use a year and a month, such as 2027-03 or Mar 2027."],
+  ["ramp", "0, 50, 150", "Use up to 36 percents from 0 to 100, with commas between them. Until then a rep counts as fully ramped from the first month."],
+  ["ramp", "0, fast, 100", "Use up to 36 percents from 0 to 100, with commas between them. Until then a rep counts as fully ramped from the first month."],
+  ["season", "1, 1, 1", "Use twelve numbers, January to December, that are not all zero. Until then every month counts the same."],
+  ["season", "0 0 0 0 0 0 0 0 0 0 0 0", "Use twelve numbers, January to December, that are not all zero. Until then every month counts the same."],
+  ["season", "<img src=x onerror=alert(1)>", "Use twelve numbers, January to December, that are not all zero. Until then every month counts the same."],
+]) {
+  test(`typing ${JSON.stringify(value)} into ${id} shows a plain message and treats the field as blank`, () => {
+    const page = openPage();
+    typeQuick(page);
+    const before = page.get(id).value;
+    page.type(id, value);
+    assert.equal(page.text(id + "-error"), message);
+    assert.equal(page.get(id + "-error").hidden, false);
+    assert.doesNotMatch(page.text("results"), /NaN|Infinity|undefined|<script>|onerror/);
+    page.made.forEach((node) => assert.ok(!node.text.includes("<script>") && !node.text.includes("onerror")));
+    page.type(id, before);
+    assert.equal(page.get(id + "-error").hidden, true);
+  });
+}
+
+test("attainment over 100 is taken as typed", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("attainment", "125");
+  assert.equal(page.get("attainment-error").hidden, true);
+  assert.equal(page.text("verdict"), "On plan. Expected bookings of $15,000,000 are $1,500,000 over the target. No more hires are needed.");
+});
+
+test("attrition of 0 changes nothing, and 100 with no backfill runs the team down", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("attrition", "0");
+  assert.equal(page.text("verdict"), QUICK_VERDICT);
+  page.type("attrition", "100");
+  assert.deepEqual(page.rows("month-rows")[11].slice(0, 2), ["Dec 2027", "0.83"]);
+  assert.equal(page.rows("measure-rows")[8][1], "10");
+  assert.equal(page.rows("measure-rows")[9][1], "None, leavers are not replaced");
+  page.type("backfill", "0");
+  assert.deepEqual(page.rows("month-rows")[11].slice(0, 2), ["Dec 2027", "10"]);
+});
+
+test("a period that crosses a year end is labelled month by month", () => {
+  const page = openPage();
+  typeQuick(page, { start: "Nov 2026", months: "4", quota: "1200000", attainment: "100", rampedReps: "10", target: "5,000,000" });
+  assert.deepEqual(page.rows("month-rows").map((row) => row[0]), ["Nov 2026", "Dec 2026", "Jan 2027", "Feb 2027"]);
+  assert.equal(page.text("months-help"), "The period runs from Nov 2026 to Feb 2027.");
+  assert.equal(page.rows("measure-rows")[0][1], "Nov 2026 to Feb 2027 (4 months)");
+  // A November hire adds 0 + 0.25 + 0.5 + 0.75 = 1.5 months. 1,000,000 / 150,000 = 6.67.
+  assert.equal(page.text("verdict"), "Short by $1,000,000. You need 7 more hires starting in Nov 2026 (6.67 before rounding up).");
+  assert.deepEqual(page.rows("start-rows").map((row) => row[2]), [
+    "7 (6.67 before rounding up)", "14 (13.33 before rounding up)", "40", "Too late, adds nothing",
+  ]);
+});
+
+test("the page flags when it is too late in the period for a hire to help", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("earliestHire", "2027-12");
+  assert.equal(
+    page.text("verdict"),
+    "Short by $1,500,000. It is too late in this period for a new hire to help: one who starts in Dec 2027 or later books nothing before the end of Dec 2027."
+  );
+  assert.equal(page.text("card-2"), "Too late");
+  assert.equal(page.text("card-3"), "Too late");
+  assert.deepEqual(page.rows("start-rows"), [["Dec 2027", "$0", "Too late, adds nothing"]]);
+  assert.equal(page.get("schedule-wrap").hidden, true);
+  page.type("earliestHire", "2028-06");
+  assert.match(page.text("verdict"), /the earliest a new hire can start is after Dec 2027\.$/);
+  assert.equal(page.get("start-wrap").hidden, true);
+});
+
+test("huge numbers are shown in full and never as NaN or Infinity", () => {
+  const page = openPage();
+  typeQuick(page, { start: "2027-01", quota: "12", attainment: "100", target: "1,000,000,000,000" });
+  page.type("ramp", "");
+  assert.equal(page.text("verdict"), "Short by $1,000,000,000,000. You need 83,333,333,334 more hires starting in Jan 2027 (83,333,333,333.33 before rounding up).");
+  assert.doesNotMatch(page.text("results"), /NaN|Infinity|undefined|e\+/);
+});
+
+test("zero quota, zero attainment and zero reps each give a plain answer", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("quota", "0");
+  assert.match(page.text("verdict"), /^Short by \$13,500,000\. With these inputs a new hire books nothing in this period/);
+  assert.equal(page.text("card-2"), "No number");
+  page.type("quota", "1200000");
+  page.type("attainment", "0");
+  assert.match(page.text("verdict"), /^Short by \$13,500,000\. With these inputs a new hire books nothing/);
+  page.type("attainment", "100");
+  page.type("rampedReps", "0");
+  assert.equal(page.text("verdict"), "Short by $13,500,000. You need 15 more hires starting in Jan 2027 (14.21 before rounding up).");
+  page.type("target", "0");
+  assert.equal(page.text("verdict"), "Expected bookings for Jan 2027 to Dec 2027 are $0. Type a target to see the gap.");
+  assert.doesNotMatch(page.text("results"), /NaN|Infinity|undefined/);
+});
+
+test("the currency picked changes the sign and nothing else", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("currency", "GBP");
+  assert.equal(page.text("card-0"), "\u00a312,000,000");
+  page.type("currency", "<script>");
+  assert.equal(page.text("card-0"), "$12,000,000");
+});
+
+test("the what-if sits beside the plan as typed and leaves the short answer alone", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("whatIfAttainment", "90");
+  assert.equal(page.get("whatif-results").hidden, false);
+  assert.equal(page.text("verdict"), QUICK_VERDICT);
+  assert.deepEqual(page.get("whatif-head").children.map((node) => node.textContent), ["Measure", "As typed", "Attainment at 90%"]);
+  page.get("whatif-head").children.forEach((node) => assert.equal(node.attributes.scope, "col"));
+  page.type("whatIfAttrition", "12");
+  assert.deepEqual(page.get("whatif-head").children.map((node) => node.textContent), ["Measure", "As typed", "Attainment at 90%", "Attrition at 12% a year"]);
+  assert.deepEqual(page.rows("whatif-rows")[2], ["Expected bookings", "$12,000,000", "$10,800,000", "$11,340,000"]);
+  assert.deepEqual(page.rows("whatif-rows")[4].slice(0, 2), ["More hires needed", "2 (1.58 before rounding up)"]);
+  assert.match(page.text("whatif-note"), /your own what-ifs, not measured rates/);
+  page.type("whatIfAttainment", "");
+  page.type("whatIfAttrition", "");
+  assert.equal(page.get("whatif-results").hidden, true);
+});
+
+test("the example fills the page with the figures the tests of the math expect", () => {
+  const page = openPage();
+  page.click("load-example");
+  assert.equal(page.text("verdict"), EXAMPLE_VERDICT);
+  assert.equal(page.get("start").value, "2027-01");
+  assert.equal(page.get("ramp").value, "0, 25, 50, 75, 100");
+  assert.equal(page.get("season").value, "0.8, 0.9, 1.1, 0.9, 1, 1.2, 0.8, 0.7, 1.1, 1, 1.1, 1.4");
+  assert.deepEqual(["team-month-0", "team-count-0", "team-month-1", "team-count-1"].map((id) => page.get(id).value), ["2026-11", "2", "2026-12", "1"]);
+  assert.deepEqual(["hire-month-0", "hire-count-0", "hire-month-1", "hire-count-1"].map((id) => page.get(id).value), ["2027-02", "1", "2027-04", "1"]);
+  assert.deepEqual([0, 1, 2, 3].map((i) => page.text("card-" + i)), ["$5,732,719", "$1,067,281", "3", "Mar 2027"]);
+  assert.equal(page.get("month-rows").children.length, 12);
+  assert.deepEqual(page.rows("month-rows")[1], ["Feb 2027", "8.9", "6.91", "$343,413", "$619,413", "$6,180,587"]);
+  assert.equal(page.get("measure-rows").children.length, 14);
+  assert.equal(page.get("start-rows").children.length, 10);
+  assert.deepEqual(page.rows("schedule-rows"), [["Hires 1 to 2", "Mar 2027"], ["Hire 3", "May 2027"]]);
+  assert.equal(page.get("whatif-rows").children.length, 5);
+  assert.equal(page.get("working").children.length, 6);
+  assert.equal(
+    page.get("chart").attributes["aria-label"],
+    "Bar chart of cumulative expected bookings. Jan 2027: $276,000. Feb 2027: $619,413. Mar 2027: $1,093,219. Apr 2027: $1,499,974. May 2027: $1,974,332. " +
+      "Jun 2027: $2,571,420. Jul 2027: $2,978,319. Aug 2027: $3,342,973. Sep 2027: $3,915,253. Oct 2027: $4,434,965. Nov 2027: $5,006,221. Dec 2027: $5,732,719. " +
+      "Target: $6,800,000. The table below has the same figures."
+  );
+});
+
+test("the chart's bars take their lengths from whole numbers between 0 and 100", () => {
+  const page = openPage();
+  page.click("load-example");
+  const fills = page.made.filter((node) => node.tagName === "rect" && /^bar-fill /.test(node.attributes.class)).slice(-13);
+  assert.deepEqual(fills.map((node) => node.attributes.width), ["4", "9", "16", "22", "29", "38", "44", "49", "58", "65", "74", "84", "100"]);
+  assert.deepEqual(fills.map((node) => node.attributes.class).slice(-2), ["bar-fill bar-month", "bar-fill bar-target"]);
+  fills.forEach((node) => assert.match(node.attributes.width, /^\d{1,3}$/));
+});
+
+test("clearing empties every field, puts the example ramp back and leaves one empty row in each list", () => {
+  const page = openPage();
+  page.click("load-example");
+  page.click("clear");
+  FIELDS.forEach((id) => assert.equal(page.get(id).value, "", id));
+  assert.equal(page.get("ramp").value, "0, 25, 50, 75, 100");
+  assert.equal(page.get("currency").value, "USD");
+  assert.equal(page.get("team-rows").children.length, 1);
+  assert.equal(page.get("hire-rows").children.length, 1);
+  assert.equal(page.get("team-month-0").value, "");
+  assert.equal(page.get("results-body").hidden, true);
+  assert.equal(page.text("verdict"), START_VERDICT);
+});
+
+test("the copied link holds the numbers typed, and opening it restores every one", () => {
+  const page = openPage();
+  page.click("load-example");
+  page.click("copy-link");
+  assert.deepEqual(page.copied, [SITE + EXAMPLE_LINK]);
+  // Making the link does not change the address of the page that made it.
+  assert.deepEqual(page.replaced, []);
+  assert.equal(page.location.href, SITE);
+  const opened = openPage(EXAMPLE_LINK);
+  assert.equal(opened.text("verdict"), EXAMPLE_VERDICT);
+  ["start", "months", "target", "quota", "attainment", "ramp", "nonSelling", "season", "rampedReps", "attrition", "backfill", "earliestHire", "whatIfAttainment", "whatIfAttrition",
+    "team-month-0", "team-count-0", "team-month-1", "team-count-1", "hire-month-0", "hire-count-0", "hire-month-1", "hire-count-1"].forEach((id) =>
+    assert.equal(opened.get(id).value, page.get(id).value, id)
+  );
+  assert.deepEqual(opened.rows("month-rows"), page.rows("month-rows"));
+  // The numbers are taken out of the address once they are read.
+  assert.deepEqual(opened.replaced, [SITE]);
+  opened.click("copy-link");
+  assert.deepEqual(opened.copied, [SITE + EXAMPLE_LINK]);
+});
+
+test("a link with no ramp opens with no ramp, not with the example ramp", () => {
+  const page = openPage("#v=1&st=2027-01&q=1200000&a=100&rr=10&t=13500000");
+  assert.equal(page.get("ramp").value, "");
+  assert.equal(page.text("verdict"), "Short by $1,500,000. You need 2 more hires starting in Jan 2027 (1.25 before rounding up).");
+});
+
+test("only what was read as a number goes in a link: typed text that cannot be read is left out", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("attrition", "<script>alert(1)</script>");
+  page.type("season", "javascript:alert(1)");
+  page.type("team-month-0", "<img src=x onerror=alert(1)>");
+  page.type("team-count-0", "2");
+  page.click("copy-link");
+  assert.equal(page.copied[0], SITE + "#v=1&cur=USD&st=2027-01&t=13500000&q=1200000&a=100&rr=10&rp=0_25_50_75_100");
+});
+
+test("a link pasted into a page that is already open replaces every number and row", () => {
+  const page = openPage();
+  page.click("load-example");
+  page.openLink("#v=1&st=2028-04&q=600000&a=50&rr=4&t=100000");
+  assert.equal(page.get("start").value, "2028-04");
+  assert.equal(page.get("attrition").value, "");
+  assert.equal(page.get("season").value, "");
+  assert.equal(page.get("team-rows").children.length, 1);
+  assert.equal(page.get("team-month-0").value, "");
+  assert.equal(page.text("verdict"), "On plan. Expected bookings of $1,200,000 are $1,100,000 over the target. No more hires are needed.");
+  assert.deepEqual(page.replaced, [SITE]);
+});
+
+for (const [name, fragment] of [
+  ["a script tag", "#<script>alert(1)</script>"],
+  ["a script tag as a value", "#v=1&t=<script>alert(document.domain)</script>"],
+  ["an image with a handler as a currency", "#v=1&t=5&cur=<img src=x onerror=alert(1)>"],
+  ["a javascript address", "#javascript:alert(1)"],
+  ["a prototype key", "#v=1&__proto__=1&constructor=2"],
+  ["a key twice", "#v=1&t=5&t=999999"],
+  ["a negative number", "#v=1&t=-500000"],
+  ["attrition over 100", "#v=1&t=500000&at=250"],
+  ["markup in a team row", "#v=1&t=500000&tm=<svg/onload=alert(1)>x2"],
+  ["a word as a hire count", "#v=1&t=500000&hi=2027-02xalert"],
+  ["markup in the ramp", "#v=1&t=500000&rp=0_<b>_100"],
+  ["a number with an exponent", "#v=1&t=500000&n=1e1"],
+  ["one bad value among good ones", "#v=1&st=2027-01&q=900000&a=80&rr=5&t=500000&bf=-1"],
+  ["a megabyte of text", "#v=1&t=" + "1".repeat(1000000)],
+  ["an ordinary anchor", "#results"],
+]) {
+  test(`a link with ${name} changes nothing on the page`, () => {
+    const page = openPage(fragment);
+    FIELDS.forEach((id) => assert.equal(page.get(id).value, "", id));
+    assert.equal(page.get("ramp").value, "0, 25, 50, 75, 100");
+    assert.equal(page.get("team-month-0").value, "");
+    assert.equal(page.get("results-body").hidden, true);
+    assert.deepEqual(page.replaced, []);
+    // No part of the fragment was written anywhere.
+    const marker = fragment.slice(1, 12);
+    page.made.forEach((node) => {
+      assert.ok(!node.text.includes(marker));
+      assert.ok(!String(node.value).includes(marker));
+      assert.ok(!/alert|onload|onerror|<svg|<b>/.test(node.text + String(node.value)));
+      Object.keys(node.attributes).forEach((key) => assert.ok(!node.attributes[key].includes(marker)));
+    });
+    // The same link pasted into the open page, after typing, leaves the typing alone.
+    page.type("target", "750000");
+    page.openLink(fragment);
+    assert.equal(page.get("target").value, "750000");
+    assert.equal({}.polluted, undefined);
+  });
+}
+
+const HOSTILE = ['=HYPERLINK("http://bad.example")', "<img src=x onerror=alert(1)>", "[x](javascript:alert(1))", "__proto__", "+1+cmd|' /C calc'!A0"];
+
+test("hostile text typed into any field is never written to the page, the summary, the download or the link", () => {
+  for (const text of HOSTILE) {
+    const page = openPage();
+    typeQuick(page);
+    FIELDS.concat(["ramp", "team-month-0", "team-count-0", "hire-month-0", "hire-count-0"]).forEach((id) => page.type(id, text));
+    page.type("start", "2027-01");
+    page.type("quota", "1200000");
+    page.type("attainment", "100");
+    assert.equal(page.get("results-body").hidden, false);
+    page.made.forEach((node) => {
+      assert.ok(!node.text.includes("bad.example") && !/onerror|javascript:|HYPERLINK|calc|__proto__/.test(node.text), node.text);
+      Object.keys(node.attributes).forEach((key) => assert.ok(!/bad\.example|onerror|javascript:|HYPERLINK|calc|__proto__/.test(node.attributes[key]), key));
+      assert.ok(node.href === undefined || /^blob:\d+$/.test(String(node.href)));
+      assert.ok(node.id === undefined || /^[a-zA-Z0-9-]+$/.test(node.id), String(node.id));
+      assert.ok(!["script", "img", "iframe", "object", "embed", "style", "link"].includes(node.tagName), node.tagName);
+    });
+    page.click("copy-summary");
+    page.click("copy-link");
+    page.click("save-csv");
+    [page.copied[0], page.copied[1], page.downloads[0].text].forEach((out) => assert.doesNotMatch(out, /bad\.example|onerror|javascript:|HYPERLINK|calc|__proto__/));
+    assert.equal(page.copied[1], SITE + "#v=1&cur=USD&st=2027-01&q=1200000&a=100");
+    assert.equal({}.polluted, undefined);
+  }
+});
+
+test("the summary is copied as Markdown with the example's figures", () => {
+  const page = openPage();
+  page.click("load-example");
+  page.click("copy-summary");
+  const summary = page.copied[0];
+  assert.ok(summary.startsWith("## Sales Capacity Planner\n\n**" + EXAMPLE_VERDICT + "**\n"));
+  assert.ok(summary.includes("| Feb 2027 | 8.9 | 6.91 | $343,413 | $619,413 | $6,180,587 |"));
+  assert.ok(summary.includes("| Hires 1 to 2 | Mar 2027 |\n| Hire 3 | May 2027 |"));
+  assert.ok(summary.includes("| More hires needed | 3 (2.64 before rounding up) | 6 (5.04 before rounding up) | 4 (3.24 before rounding up) |"));
+  assert.ok(summary.includes("- One fully ramped rep, in an average month: $900,000 / 12 x 80% x (1 - 8%) = $55,200."));
+  assert.doesNotMatch(summary, /<|NaN|undefined/);
+});
+
+test("with no clipboard the text is shown in a box to copy by hand", () => {
+  const page = openPage("", { noClipboard: true });
+  page.click("load-example");
+  page.click("copy-link");
+  assert.equal(page.get("copy-box").hidden, false);
+  assert.equal(page.text("copy-box-label"), "Copy this link by hand");
+  assert.equal(page.get("copy-text").value, SITE + EXAMPLE_LINK);
+  assert.deepEqual(page.copied, []);
+});
+
+test("the download has one fixed name, every row the same width and no formula cell", () => {
+  const page = openPage();
+  page.click("load-example");
+  page.click("save-csv");
+  assert.deepEqual(page.downloads.map((file) => file.name), ["sales-capacity-plan.csv"]);
+  const lines = page.downloads[0].text.split("\r\n");
+  assert.equal(lines[0], "\ufeffSection,Item,Value,Reps on the team,Ramped-equivalent reps,Expected bookings,Cumulative bookings,Target left,One hire adds,Hires needed,Hires needed before rounding up");
+  assert.ok(lines.includes("Summary,Expected bookings,5732718.86,,,,,,,,"));
+  assert.ok(lines.includes("Summary,More hires needed,3,,,,,,,,"));
+  assert.ok(lines.includes("Month,2027-02,,8.9,6.9125,343413,619413,6180587,,,"));
+  assert.ok(lines.includes("New hire by start month,2027-03,,,,,,,404897.72,3,2.6359"));
+  assert.ok(lines.includes("New hire by start month,2027-12,,,,,,,0,,"));
+  assert.ok(lines.includes("Latest start month,Hire 3,2027-05,,,,,,,1,"));
+  assert.ok(lines.includes("What-if: Attainment at 70%,More hires needed,6,,,,,,,,"));
+  assert.ok(lines.includes("Typed,Planned hires who start in 2027-04,1,,,,,,,,"));
+  assert.equal(lines.length, 77);
+  lines.forEach((line) => assert.doesNotMatch(line, /(^|,)"?[=+@\t-]/, line));
+  lines.forEach((line) => assert.equal(line.replace(/"[^"]*"/g, "x").split(",").length, 11, line));
+});
+
+test("print asks the browser to print and changes nothing else", () => {
+  const page = openPage();
+  page.click("load-example");
+  page.click("print");
+  assert.equal(page.printed(), 1);
+  assert.deepEqual(page.replaced, []);
+});
+
+test("the example built into the page is loaded without any request", () => {
+  const app = read("app.js");
+  assert.match(app, /applyValues\(Sample\.EXAMPLE\);/);
+  assert.doesNotMatch(read("sample.js"), /https?:|\.csv|\.json/);
+});
+
+// The numbers and links in the docs are checked against the code, so the
+// docs cannot drift from what the page does.
+const readme = read("README.md");
+const TOOLS = [
+  "speed-to-lead-calculator", "crm-dedupe-auditor", "rev-share-payout-calculator", "dedupe-cli", "gtm-agent-skills",
+  "gtm-mcp-server", "revops-plugin", "awesome-gtm-engineering", "agent-guardrail-starter", "gtm-systems-scorecard",
+  "icp-account-scorer", "reverse-funnel-calculator", "pipeline-coverage-calculator", "account-research-brief",
+  "call-transcript-to-crm-notes", "cac-payback-ltv-calculator",
+];
+
+test("the README lists the other tools in the series and links only known places", () => {
+  const start = readme.indexOf("## More free GTM tools");
+  const table = readme.slice(start, readme.indexOf("## Contributing"));
+  const rows = table.split("\n").filter((line) => /^\| \[/.test(line));
+  assert.equal(rows.length, TOOLS.length);
+  const sites = rows.map((row) => row.match(/\]\((https:\/\/seankhenry\.com\/tools\/[a-z-]+)\)/)[1]);
+  assert.deepEqual(sites, TOOLS.map((id) => "https://seankhenry.com/tools/" + id));
+  rows.forEach((row) => assert.match(row, /\[Source\]\(https:\/\/github\.com\/shenrydev\/[A-Za-z-]+\) \|$/));
+  assert.doesNotMatch(table, /sales-capacity-planner/);
+  // It says "one of a series" and gives no count of the tools.
+  assert.match(table, /This is one of a series of open source GTM tools\./);
+  assert.doesNotMatch(table.split("\n").slice(0, 4).join(" "), /\b(\d+|eight|twelve|thirteen|fifteen|sixteen|seventeen) tools\b/);
+  const links = [...readme.matchAll(/\]\((https?:\/\/[^)]+)\)/g)].map((m) => m[1]);
+  links.forEach((url) =>
+    assert.match(url, /^https:\/\/(seankhenry\.com(\/tools\/[a-z-]+)?|github\.com\/shenrydev\/[A-Za-z-]+(\/actions\/workflows\/test\.yml(\/badge\.svg)?)?|shenrydev\.github\.io\/sales-capacity-planner\/)$/, url)
+  );
+  assert.ok(links.includes("https://seankhenry.com/tools/sales-capacity-planner"));
+  assert.ok(links.includes(SITE));
+});
+
+test("the README's example figures match a real run of the page", () => {
+  const page = openPage();
+  page.click("load-example");
+  assert.ok(readme.includes("> " + EXAMPLE_VERDICT));
+  ["measure-rows", "month-rows", "start-rows", "schedule-rows", "whatif-rows"].forEach((id) => {
+    page.rows(id).forEach((cells) => assert.ok(readme.includes("| " + cells.join(" | ") + " |"), cells.join(" | ")));
+  });
+  page.get("working").children.forEach((line) => assert.ok(readme.includes("- " + line.textContent), line.textContent));
+  assert.ok(readme.includes(page.text("hire-note")));
+});
+
+test("the README's limits match the code", () => {
+  assert.ok(readme.includes("from 1 to 36 months"));
+  assert.ok(readme.includes("30 rows"));
+  assert.ok(readme.includes("36 numbers"));
+  assert.ok(readme.includes("1,000,000,000,000"));
+  assert.ok(readme.includes("100,000 reps"));
+});
+
+test("the README and the page state the same formulas", () => {
+  for (const text of [html.replace(/\s+/g, " "), readme]) {
+    assert.match(text, /quota for a year \/ 12 x attainment x \(1 - non-selling time\)/);
+    assert.match(text, /annual attrition \/ 12 of each group of reps leaves/);
+    assert.match(text, /gap \/ what one new hire adds, rounded up/);
+    assert.match(text, /its weight \/ the average of the twelve weights/);
+  }
+});
+
+test("the README shows the screenshot, and the file is a real PNG 1280 wide", () => {
+  assert.match(readme, /\]\(screenshot\.png\)\]\(https:\/\/shenrydev\.github\.io\/sales-capacity-planner\/\)/);
+  const png = fs.readFileSync(path.join(root, "screenshot.png"));
+  assert.equal(png.subarray(1, 4).toString("latin1"), "PNG");
+  // The width is stored as four bytes at offset 16.
+  assert.equal(png.readUInt32BE(16), 1280);
+});
+
+test("the README's file table names every file the page loads and every test file", () => {
+  ["index.html", "style.css"].concat(scripts, files.filter((name) => name.startsWith("test/"))).forEach((name) => {
+    assert.ok(readme.includes("| `" + name + "` |"), name);
+  });
+});
+
+test("the README gives the number of tests there are", () => {
+  let count = 0;
+  files.filter((name) => name.startsWith("test/")).forEach((name) => {
+    const text = read(name);
+    // A test written inside a loop over a list of cases counts once for each case.
+    count += (text.match(/^test\(/gm) || []).length;
+  });
+  assert.ok(count > 100);
+  assert.match(readme, /There are \d+ tests\./);
+});
+
+test("SECURITY.md names every script the page loads, and the count it gives is right", () => {
+  const security = read("SECURITY.md");
+  ["index.html"].concat(scripts).forEach((name) => assert.ok(security.includes("`" + name + "`"), name));
+  assert.match(security, /It is eleven small files/);
+  assert.equal(scripts.length + 1, 11);
+  assert.match(security, /no longer than 2,000 characters/);
+  // The count of keys a link may hold is the one the code has.
+  const share = read("share.js");
+  const keys = [...share.slice(share.indexOf("var NUMBERS"), share.indexOf("var NUMBER =")).matchAll(/\["([a-z]{1,3})", "/g)].map((m) => m[1]);
+  assert.equal(keys.length + 3, 17);
+  assert.match(security, /a fixed list of seventeen keys/);
+  assert.equal(require("../share.js").MAX_LENGTH, 2000);
+});
