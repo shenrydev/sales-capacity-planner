@@ -61,6 +61,48 @@
     return F.month(result.inputs.startMonth) + " to " + F.month(result.endMonth);
   }
 
+  // True when the months before a planning month are left to the booked so
+  // far total, and the plan runs from the planning month on.
+  function midPeriod(result) {
+    return result.planning.state === "on";
+  }
+
+  // What the page says about the planning month and the booked so far
+  // total, or "" when neither is typed.
+  function planNote(result, currency, F) {
+    if (!result.ready) return "";
+    var c = result.inputs;
+    var plan = result.planning;
+    if (plan.state === "on")
+      return (
+        "Planning from " + F.month(result.firstMonth) + ". " +
+        (plan.skipped === 1 ? F.month(c.startMonth) + " is" : F.month(c.startMonth) + " to " + F.month(result.firstMonth - 1) + " are") +
+        " not worked out, and " +
+        (c.booked === null ? "with no booked so far total typed " + (plan.skipped === 1 ? "it counts" : "they count") + " as " + F.money(0, currency)
+          : F.money(plan.booked, currency) + " booked so far stands in for " + (plan.skipped === 1 ? "it" : "them")) +
+        ". " + (result.length === 1 ? "1 month is left." : F.count(result.length) + " months are left.")
+      );
+    if (plan.state === "early") return "The planning month is not after the first month of the period, so the whole period is worked out and a booked so far total is not used.";
+    if (plan.state === "late") return "The planning month is after the period ends, so the whole period is worked out and a booked so far total is not used.";
+    if (plan.noMonth) return "Type the month you are planning in to use the booked so far total. Until then it is not used.";
+    return "";
+  }
+
+  // What the page says above the table of months, or "".
+  function monthNote(result, F) {
+    var parts = [];
+    if (midPeriod(result)) parts.push("Months before " + F.month(result.firstMonth) + " are not worked out. The first row is the total booked in them.");
+    if (result.lag > 0) {
+      var early = Math.min(result.lag, result.length);
+      parts.push(
+        "With a sales cycle lag of " + F.plural(result.lag, "month", "months") + ", the bookings in a row come from the ramped-equivalent reps " +
+          F.plural(result.lag, "month", "months") + " earlier" + (result.inputs.season ? ", at the row's own seasonality" : "") + ". " +
+          (early === 1 ? "The first month uses" : "The first " + F.count(early) + " months use") + " the team as it was before " + F.month(result.firstMonth) + "."
+      );
+    }
+    return parts.join(" ");
+  }
+
   // "3 (2.64 before rounding up)", or just "3" when nothing was rounded.
   function hiresText(needed, exact, F) {
     if (needed === null || exact === null) return NEEDS_MORE;
@@ -83,22 +125,28 @@
         ) +
         " to see the plan."
       );
-    if (!result.hasTarget) return "Expected bookings for " + period(result, F) + " are " + money(result.total) + ". Type a target to see the gap.";
+    // Said only when a planning month puts part of the period behind.
+    var counting = midPeriod(result) ? ", counting " + money(result.planning.booked) + " booked before " + F.month(result.firstMonth) : "";
+    if (!result.hasTarget) return "Expected bookings for " + period(result, F) + " are " + money(result.total) + counting + ". Type a target to see the gap.";
     if (!result.short)
       return result.surplus >= 0.5
-        ? "On plan. Expected bookings of " + money(result.total) + " are " + money(result.surplus) + " over the target. No more hires are needed."
-        : "On plan. Expected bookings of " + money(result.total) + " meet the target. No more hires are needed.";
+        ? "On plan" + counting + ". Expected bookings of " + money(result.total) + " are " + money(result.surplus) + " over the target. No more hires are needed."
+        : "On plan" + counting + ". Expected bookings of " + money(result.total) + " meet the target. No more hires are needed.";
 
-    var start = "Short by " + money(result.gap) + ".";
+    var start = "Short by " + money(result.gap) + counting + ".";
     var hire = result.hire;
-    if (hire.noBookings) return start + " With these inputs a new hire books nothing in this period, so no number of hires closes the gap. Check the quota, the attainment, the ramp and the non-selling time.";
+    if (hire.noBookings)
+      return (
+        start + " With these inputs a new hire books nothing in this period, so no number of hires closes the gap. Check the quota, the attainment, the ramp" +
+        (result.lag > 0 ? ", the non-selling time and the sales cycle lag." : " and the non-selling time.")
+      );
     if (hire.tooLate)
       return result.earliestOutside
         ? start + " It is too late in this period for a new hire to help: the earliest a new hire can start is after " + F.month(result.endMonth) + "."
-        : start + " It is too late in this period for a new hire to help: one who starts in " + F.month(result.inputs.startMonth + hire.earliest) +
+        : start + " It is too late in this period for a new hire to help: one who starts in " + F.month(result.firstMonth + hire.earliest) +
             " or later books nothing before the end of " + F.month(result.endMonth) + ".";
     var rounded = Math.abs(hire.needed - hire.exact) < 0.005 ? "" : " (" + F.decimal(hire.exact) + " before rounding up)";
-    return start + " You need " + F.plural(hire.needed, "more hire", "more hires") + " starting in " + F.month(result.inputs.startMonth + hire.best) + rounded + ".";
+    return start + " You need " + F.plural(hire.needed, "more hire", "more hires") + " starting in " + F.month(result.firstMonth + hire.best) + rounded + ".";
   }
 
   // The four figures under the short answer: { label, text }.
@@ -117,7 +165,7 @@
     });
     list.push({
       label: "New hires start in",
-      text: !result.hasTarget ? "Type a target" : !result.short ? "Not needed" : hire.tooLate ? "Too late" : F.month(result.inputs.startMonth + hire.best),
+      text: !result.hasTarget ? "Type a target" : !result.short ? "Not needed" : hire.tooLate ? "Too late" : F.month(result.firstMonth + hire.best),
     });
     return list;
   }
@@ -136,18 +184,30 @@
     function row(label, text, value) {
       rows.push({ label: label, text: text, value: value });
     }
+    var on = midPeriod(result);
+    var from = F.month(result.firstMonth);
     row("Period", period(result, F) + " (" + F.plural(c.months, "month", "months") + ")", "");
+    if (on) row("Planning from", from + " (" + F.plural(result.length, "month", "months") + " left)", F.isoMonth(result.firstMonth));
     row("Bookings target", result.hasTarget ? money(c.target) : "Type a target", result.hasTarget ? num(c.target) : "");
+    if (on) {
+      row("Booked before " + from, money(result.planning.booked), num(result.planning.booked));
+      row("Expected from " + from + " on", money(result.planned), num(result.planned));
+    }
     row("Expected bookings", money(result.total), num(result.total));
     if (result.hasTarget && !result.short) row("Over target by", money(result.surplus), num(result.surplus));
     else row("Gap to target", result.hasTarget ? money(result.gap) : "Type a target", num(result.gap));
     row("One fully ramped rep, in an average month", money(result.repMonth), num(result.repMonth));
-    row("Reps on the team, first month", F.decimal(result.startReps), num(result.startReps));
+    if (result.lag > 0) {
+      row("Sales cycle lag", F.plural(result.lag, "month", "months"), result.lag);
+      row("Lands after the period, not counted", money(result.after), num(result.after));
+    }
+    var span = on ? "the months planned" : "the period";
+    row(on ? "Reps on the team, first month planned" : "Reps on the team, first month", F.decimal(result.startReps), num(result.startReps));
     row("Reps on the team, last month", F.decimal(result.endReps), num(result.endReps));
-    row("Ramped-equivalent reps, average over the period", F.decimal(result.averageRamped), num(result.averageRamped));
-    row("Reps expected to leave in the period", F.decimal(result.leavers), num(result.leavers));
+    row("Ramped-equivalent reps, average over " + span, F.decimal(result.averageRamped), num(result.averageRamped));
+    row("Reps expected to leave in " + span, F.decimal(result.leavers), num(result.leavers));
     row(
-      "Backfills that start in the period",
+      "Backfills that start in " + span,
       c.backfill === null ? "None, leavers are not replaced" : F.decimal(result.refills),
       c.backfill === null ? 0 : num(result.refills)
     );
@@ -159,18 +219,32 @@
         !result.short ? 0 : hire.needed === null ? "" : hire.needed
       );
       if (result.short && !hire.tooLate) {
-        row("New hires start in", F.month(c.startMonth + hire.best), F.isoMonth(c.startMonth + hire.best));
+        row("New hires start in", F.month(result.firstMonth + hire.best), F.isoMonth(result.firstMonth + hire.best));
         row("One new hire starting then adds", money(hire.value), num(hire.value));
       }
       if (result.short && hire.lastUseful !== null)
-        row("Last start month in which a new hire still adds bookings", F.month(c.startMonth + hire.lastUseful), F.isoMonth(c.startMonth + hire.lastUseful));
+        row("Last start month in which a new hire still adds bookings", F.month(result.firstMonth + hire.lastUseful), F.isoMonth(result.firstMonth + hire.lastUseful));
     }
     return rows;
   }
 
   // One row for each month: the cells as text, and the plain numbers.
+  // With a planning month, the first row is the total booked before it.
   function monthRows(result, currency, F) {
-    return result.months.map(function (month) {
+    var rows = [];
+    if (midPeriod(result)) {
+      var booked = result.planning.booked;
+      var left = result.hasTarget ? Math.max(0, result.inputs.target - booked) : null;
+      rows.push({
+        label: "Booked before " + F.month(result.firstMonth),
+        iso: "Booked before " + F.isoMonth(result.firstMonth),
+        cells: ["Booked before " + F.month(result.firstMonth), "", "", F.money(booked, currency), F.money(booked, currency), left === null ? "" : F.money(left, currency)],
+        values: ["", "", Math.round(booked * 100) / 100, Math.round(booked * 100) / 100, left === null ? "" : Math.round(left * 100) / 100],
+      });
+    }
+    return rows.concat(result.months.map(monthRow));
+
+    function monthRow(month) {
       return {
         label: F.month(month.month),
         iso: F.isoMonth(month.month),
@@ -190,14 +264,15 @@
           month.left === null || !result.hasTarget ? "" : Math.round(month.left * 100) / 100,
         ],
       };
-    });
+    }
   }
 
-  // The bars of the chart: cumulative expected bookings for each month, then
-  // the target.
+  // The bars of the chart: what was booked before a planning month, if there
+  // is one, then cumulative expected bookings for each month, then the target.
   function chartRows(result, currency, F) {
-    var rows = result.months.map(function (month) {
-      return { label: F.month(month.month), value: Math.max(0, month.cumulative), text: F.money(month.cumulative, currency), kind: "bar-month" };
+    var rows = midPeriod(result) ? [{ label: "So far", value: result.planning.booked, text: F.money(result.planning.booked, currency), kind: "bar-month" }] : [];
+    result.months.forEach(function (month) {
+      rows.push({ label: F.month(month.month), value: Math.max(0, month.cumulative), text: F.money(month.cumulative, currency), kind: "bar-month" });
     });
     if (result.hasTarget) rows.push({ label: "Target", value: result.inputs.target, text: F.money(result.inputs.target, currency), kind: "bar-target" });
     return rows;
@@ -213,18 +288,19 @@
     var hire = result.hire;
     var c = result.inputs;
     if (hire.noBookings) return "With these inputs a new hire books nothing in this period, whenever the start. No number of hires closes the gap.";
-    var last = " A hire who starts after " + F.month(c.startMonth + hire.lastUseful) + " adds nothing in this period.";
+    var last = " A hire who starts after " + F.month(result.firstMonth + hire.lastUseful) + " adds nothing in this period" +
+      (result.lag > 0 ? ", because the bookings would land after it ends." : ".");
     if (hire.tooLate)
       return (
         "It is too late in this period for a new hire to help. " +
         (result.earliestOutside
           ? "The earliest month you typed for a new hire is after the period ends."
-          : "A hire who starts in " + F.month(c.startMonth + hire.earliest) + " or later books nothing before the period ends.") +
+          : "A hire who starts in " + F.month(result.firstMonth + hire.earliest) + " or later books nothing before the period ends.") +
         last
       );
     return (
-      "One new hire who starts in " + F.month(c.startMonth + hire.best) + " adds " + money(hire.value) + " by the end of " + F.month(result.endMonth) +
-      ", after ramp, attrition and backfill. " + money(result.gap) + " / " + money(hire.value) + " = " + F.decimal(hire.exact) +
+      "One new hire who starts in " + F.month(result.firstMonth + hire.best) + " adds " + money(hire.value) + " by the end of " + F.month(result.endMonth) +
+      (result.lag > 0 ? ", after ramp, attrition, backfill and the sales cycle lag of " + F.plural(result.lag, "month", "months") + ". " : ", after ramp, attrition and backfill. ") + money(result.gap) + " / " + money(hire.value) + " = " + F.decimal(hire.exact) +
       (Math.abs(hire.needed - hire.exact) < 0.005 ? "." : ", rounded up to " + F.count(hire.needed) + ".") + last
     );
   }
@@ -233,7 +309,7 @@
   function startRows(result, currency, F) {
     if (!result.short) return [];
     return result.hire.byStart.map(function (row) {
-      var month = result.inputs.startMonth + row.offset;
+      var month = result.firstMonth + row.offset;
       return {
         iso: F.isoMonth(month),
         cells: [F.month(month), F.money(row.value, currency), row.hires === null ? "Too late, adds nothing" : hiresText(row.hires, row.exact, F)],
@@ -246,7 +322,7 @@
   function scheduleRows(result, F) {
     if (!result.short || result.hire.tooLate) return [];
     return result.hire.schedule.map(function (group) {
-      var month = result.inputs.startMonth + group.offset;
+      var month = result.firstMonth + group.offset;
       return {
         label: group.count === 1 ? "Hire " + F.count(group.first) : "Hires " + F.count(group.first) + " to " + F.count(group.last),
         text: F.month(month),
@@ -260,8 +336,8 @@
     if (!result.short || result.hire.tooLate) return "";
     var hire = result.hire;
     if (hire.schedule.length === 1 && hire.schedule[0].offset === hire.best)
-      return "Working backwards from the end of the period, no hire can start later than " + F.month(result.inputs.startMonth + hire.best) + " and still close the gap with " + F.plural(hire.needed, "hire", "hires") + ".";
-    return "Rounding up leaves some room, so not every hire has to start in " + F.month(result.inputs.startMonth + hire.best) + ". Working backwards from the end of the period, these are the latest start months that still close the gap with " + F.plural(hire.needed, "hire", "hires") + ".";
+      return "Working backwards from the end of the period, no hire can start later than " + F.month(result.firstMonth + hire.best) + " and still close the gap with " + F.plural(hire.needed, "hire", "hires") + ".";
+    return "Rounding up leaves some room, so not every hire has to start in " + F.month(result.firstMonth + hire.best) + ". Working backwards from the end of the period, these are the latest start months that still close the gap with " + F.plural(hire.needed, "hire", "hires") + ".";
   }
 
   // The headings of the what-if table, after "Measure".
@@ -335,19 +411,42 @@
     var selling = c.nonSelling === null || c.nonSelling === 0 ? "" : " x (1 - " + F.percent(c.nonSelling) + ")";
     lines.push("One fully ramped rep, in an average month: " + money(c.quota) + " / 12 x " + F.percent(c.attainment) + selling + " = " + money(result.repMonth) + ".");
 
+    var on = midPeriod(result);
+    var lag = result.lag;
     var first = result.months[0];
-    var terms = [];
-    if (c.rampedReps !== null && c.rampedReps > 0) terms.push(F.decimal(c.rampedReps) + " ramped");
-    c.team.concat(c.hires).forEach(function (row) {
-      var age = c.startMonth - row.month;
-      if (age < 0) return;
-      var share = age < c.ramp.length ? c.ramp[age] : 100;
-      terms.push(F.decimal(row.count) + " x " + F.percent(share));
-    });
+    if (on)
+      lines.push(
+        "Booked so far: " + money(result.planning.booked) + " closed before " + F.month(result.firstMonth) + ". The plan is worked out for the " +
+          F.plural(result.length, "month", "months") + " from " + F.month(result.firstMonth) + " to " + F.month(result.endMonth) + ", with the team as it is in " + F.month(result.firstMonth) + "."
+      );
+    // The reps behind a month, as a sum: the ramped reps, then each row at
+    // its point of the ramp in that month.
+    function termsAt(month) {
+      var terms = [];
+      if (c.rampedReps !== null && c.rampedReps > 0) terms.push(F.decimal(c.rampedReps) + " ramped");
+      c.team.concat(c.hires).forEach(function (row) {
+        var age = month - row.month;
+        if (age < 0) return;
+        var share = age < c.ramp.length ? c.ramp[age] : 100;
+        terms.push(F.decimal(row.count) + " x " + F.percent(share));
+      });
+      return terms;
+    }
+    var terms = termsAt(first.month);
     if (terms.length > 1 && terms.length <= 8)
       lines.push("Ramped-equivalent reps in " + F.month(first.month) + ": " + terms.join(" + ") + " = " + F.decimal(first.ramped) + ".");
+    if (lag > 0) {
+      lines.push(
+        "Sales cycle lag: bookings land " + F.plural(lag, "month", "months") + " after the capacity exists" +
+          (c.season ? ", at the seasonality of the month they land in" : "") + ". So " + F.month(first.month) + " is booked by the team of " + F.month(first.sourceMonth) +
+          ", taken as the team typed was then."
+      );
+      var earlier = termsAt(first.sourceMonth);
+      if (earlier.length > 1 && earlier.length <= 8)
+        lines.push("Ramped-equivalent reps in " + F.month(first.sourceMonth) + ": " + earlier.join(" + ") + " = " + F.decimal(first.source) + ".");
+    }
     lines.push(
-      "Expected bookings in " + F.month(first.month) + ": " + F.decimal(first.ramped) + " ramped-equivalent reps x " + money(result.repMonth) +
+      "Expected bookings in " + F.month(first.month) + ": " + F.decimal(first.source) + " ramped-equivalent reps" + (lag > 0 ? " in " + F.month(first.sourceMonth) : "") + " x " + money(result.repMonth) +
         (c.season ? " x " + F.decimal(first.factor) + " for seasonality" : "") + " = " + money(first.bookings) + "."
     );
     if (c.attrition !== null && c.attrition > 0)
@@ -359,19 +458,29 @@
               ? "Each seat is filled the month after, by a rep at the first ramp month."
               : "Each seat is empty for " + F.plural(c.backfill, "month", "months") + ", then filled by a rep at the first ramp month.")
       );
+    if (lag > 0) {
+      var lateFrom = result.firstMonth + Math.max(0, result.length - lag);
+      lines.push(
+        "Lands after the period: the capacity of " + (lateFrom === result.endMonth ? F.month(lateFrom) : F.month(lateFrom) + " to " + F.month(result.endMonth)) +
+          " would book " + money(result.after) + " after " + F.month(result.endMonth) + ". It is not counted toward the target."
+      );
+    }
+    var sum = on
+      ? "The period: " + money(result.planning.booked) + " booked so far + " + money(result.planned) + " from " + F.month(result.firstMonth) + " on = " + money(result.total) + "."
+      : "The period: the months add up to " + money(result.total) + ".";
     if (!result.hasTarget) {
-      lines.push("The period: the months add up to " + money(result.total) + ".");
+      lines.push(sum);
       return lines;
     }
     if (!result.short) {
-      lines.push("The period: the months add up to " + money(result.total) + ". " + money(result.total) + " - " + money(c.target) + " = " + money(result.surplus) + " over the target.");
+      lines.push(sum + " " + money(result.total) + " - " + money(c.target) + " = " + money(result.surplus) + " over the target.");
       return lines;
     }
-    lines.push("The period: the months add up to " + money(result.total) + ". " + money(c.target) + " - " + money(result.total) + " = " + money(result.gap) + " short.");
+    lines.push(sum + " " + money(c.target) + " - " + money(result.total) + " = " + money(result.gap) + " short.");
     var hire = result.hire;
     if (!hire.tooLate)
       lines.push(
-        "More hires: one hire starting in " + F.month(c.startMonth + hire.best) + " adds " + money(hire.value) + " by the end of the period. " +
+        "More hires: one hire starting in " + F.month(result.firstMonth + hire.best) + " adds " + money(hire.value) + (lag > 0 ? " that lands by the end of the period. " : " by the end of the period. ") +
           money(result.gap) + " / " + money(hire.value) + " = " + F.decimal(hire.exact) +
           (Math.abs(hire.needed - hire.exact) < 0.005 ? "." : ", rounded up to " + F.count(hire.needed) + ".")
       );
@@ -396,7 +505,13 @@
       lines.push("| " + esc(row.label) + " | " + esc(row.text) + " |");
     });
 
-    lines.push("", "### Capacity by month", "", "| Month | Reps on the team | Ramped-equivalent reps | Expected bookings | Cumulative bookings | Target left |", "| --- | --- | --- | --- | --- | --- |");
+    var plan = planNote(result, currency, F);
+    if (plan !== "") lines.push("", plan);
+
+    lines.push("", "### Capacity by month", "");
+    var note = monthNote(result, F);
+    if (note !== "") lines.push(note, "");
+    lines.push( "| Month | Reps on the team | Ramped-equivalent reps | Expected bookings | Cumulative bookings | Target left |", "| --- | --- | --- | --- | --- | --- |");
     monthRows(result, currency, F).forEach(function (row) {
       lines.push("| " + row.cells.map(one).join(" | ") + " |");
     });
@@ -462,6 +577,7 @@
     });
 
     var c = result.inputs;
+    var plan = planNote(result, currency, F);
     pad(["Typed", "First month of the period", F.isoMonth(c.startMonth)]);
     pad(["Typed", "Months in the period", c.months]);
     pad(["Typed", "Quota for a fully ramped rep, a year", blank(c.quota)]);
@@ -478,7 +594,13 @@
     pad(["Typed", "Months to backfill", c.backfill === null ? "Leavers are not replaced" : c.backfill]);
     pad(["Typed", "Seasonality weights, Jan to Dec", c.season ? c.season.join(" ") : "None, every month the same"]);
     pad(["Typed", "Non-selling time %", c.nonSelling === null ? 0 : c.nonSelling]);
-    pad(["Typed", "Earliest month a new hire can start", F.isoMonth(c.earliestHire === null ? c.startMonth : c.earliestHire)]);
+    pad(["Typed", "Earliest month a new hire can start", F.isoMonth(c.earliestHire === null ? result.firstMonth : c.earliestHire)]);
+    // The three fields added later are written only when they are typed, so
+    // a plan without them downloads as it always did.
+    if (c.planMonth !== null) pad(["Typed", "Month the plan is made in", F.isoMonth(c.planMonth)]);
+    if (c.booked !== null) pad(["Typed", "Booked so far", c.booked]);
+    if (c.lag !== null) pad(["Typed", "Sales cycle lag, months", c.lag]);
+    if (plan !== "") pad(["Typed", "Planning month and booked so far", plan]);
 
     monthRows(result, currency, F).forEach(function (row) {
       pad(["Month", row.iso, ""].concat(row.values));
@@ -511,6 +633,8 @@
     cards: cards,
     measures: measures,
     monthRows: monthRows,
+    monthNote: monthNote,
+    planNote: planNote,
     chartRows: chartRows,
     hireNote: hireNote,
     startRows: startRows,
