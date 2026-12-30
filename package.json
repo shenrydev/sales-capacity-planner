@@ -1,0 +1,10 @@
+{
+  "name": "sales-capacity-planner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "How many reps do you need, hired by when, to hit the number? Works it out from your own quota, ramp, attrition and hiring plan. Runs entirely in the browser.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test"
+  }
+}
