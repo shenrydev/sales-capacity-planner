@@ -85,7 +85,7 @@
       );
     if (!result.hasTarget) return "Expected bookings for " + period(result, F) + " are " + money(result.total) + ". Type a target to see the gap.";
     if (!result.short)
-      return result.surplus > 0.5
+      return result.surplus >= 0.5
         ? "On plan. Expected bookings of " + money(result.total) + " are " + money(result.surplus) + " over the target. No more hires are needed."
         : "On plan. Expected bookings of " + money(result.total) + " meet the target. No more hires are needed.";
 

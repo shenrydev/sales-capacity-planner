@@ -581,3 +581,24 @@ test("the limits are the ones the page and the docs give", () => {
   assert.equal(Calc.MAX_BACKFILL, 36);
   assert.equal(Calc.DEFAULT_MONTHS, 12);
 });
+
+test("a gap under half a currency unit is on plan, since it would print as zero", () => {
+  // One ramped rep at 1,200 a year books 100 in a one month period.
+  const tiny = { startMonth: JAN, months: 1, quota: 1200, attainment: 100, rampedReps: 1 };
+  const result = Calc.calculate(Object.assign({}, tiny, { target: 100.3 }));
+  assert.equal(result.short, false);
+  assert.equal(result.gap, 0);
+  assert.equal(result.surplus, 0);
+  assert.equal(result.hire, null);
+  assert.equal(result.asTyped.needed, 0);
+  assert.equal(Calc.calculate(Object.assign({}, tiny, { target: 100.49 })).short, false);
+});
+
+test("a gap of half a currency unit or more is still short", () => {
+  const tiny = { startMonth: JAN, months: 1, quota: 1200, attainment: 100, rampedReps: 1 };
+  const half = Calc.calculate(Object.assign({}, tiny, { target: 100.5 }));
+  assert.equal(half.short, true);
+  near(half.gap, 0.5);
+  assert.equal(half.hire.needed, 1);
+  assert.equal(Calc.calculate(Object.assign({}, tiny, { target: 101 })).short, true);
+});

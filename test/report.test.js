@@ -351,3 +351,13 @@ test("the CSV says what blank optional fields were taken to mean", () => {
 test("an unknown currency is written to the CSV as USD", () => {
   assert.equal(Report.buildCsvRows(plan({}), "__proto__", F)[2][2], "USD");
 });
+
+test("a gap that would print as zero reads as on plan, never as short by nothing", () => {
+  const tiny = { startMonth: JAN, months: 1, quota: 1200, attainment: 100, rampedReps: 1 };
+  const result = Calc.calculate(Object.assign({}, tiny, { target: 100.3 }));
+  assert.equal(Report.verdict(result, "USD", F), "On plan. Expected bookings of $100 meet the target. No more hires are needed.");
+  assert.equal(Report.cards(result, "USD", F)[2].text, "0");
+  assert.doesNotMatch(Report.buildSummary(result, "USD", F), /Short by \$0|0 before rounding up/);
+  const half = Calc.calculate(Object.assign({}, tiny, { target: 100.5 }));
+  assert.match(Report.verdict(half, "USD", F), /^Short by \$1\. You need 1 more hire starting in Jan 2027/);
+});

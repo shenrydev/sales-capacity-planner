@@ -36,8 +36,9 @@
   var DEFAULT_MONTHS = 12;
   // Below this, an amount of money or a share of a rep counts as nothing.
   var TINY = 1e-9;
-  // A gap smaller than half a cent is rounding, not a gap.
-  var CENT = 0.005;
+  // Money is shown rounded to the whole unit. A gap of less than half a unit
+  // would be shown as zero, so it counts as on plan.
+  var HALF_UNIT = 0.5;
 
   function num(value, max) {
     return typeof value === "number" && isFinite(value) && value >= 0 && value <= max ? value : null;
@@ -306,7 +307,7 @@
     }
     var hasTarget = c.target !== null && c.target > 0;
     var difference = hasTarget ? c.target - total : null;
-    var short = hasTarget && difference > CENT;
+    var short = hasTarget && difference >= HALF_UNIT;
     var result = {
       months: months,
       total: total,
