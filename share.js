@@ -110,7 +110,8 @@
     return values;
   }
 
-  // Rows of a month and a count. A row that cannot be written is left out.
+  // Rows of a month and a count. A row that cannot be written is left out,
+  // and so is one whose count rounds to zero, which the reader would refuse.
   function rowsText(rows) {
     if (!Array.isArray(rows)) return "";
     var parts = [];
@@ -118,7 +119,7 @@
       if (!row) return;
       var month = monthText(row.month);
       var count = numberText(row.count, MAX_REPS, null);
-      if (month !== "" && count !== "" && row.count > 0) parts.push(month + "x" + count);
+      if (month !== "" && count !== "" && Number(count) > 0) parts.push(month + "x" + count);
     });
     return parts.join("_");
   }

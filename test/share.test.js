@@ -202,3 +202,21 @@ test("every decoded value is a number, a list of numbers, rows of numbers or a l
 test("the link uses only letters, digits and five marks", () => {
   assert.match(EXAMPLE_LINK, /^[a-zA-Z0-9=&._\-]+$/);
 });
+
+test("a row whose count rounds to zero is left out, so the link it is in still opens", () => {
+  const team = [{ month: m(2027, 1), count: 0.00001 }, { month: m(2027, 2), count: 3 }];
+  const link = Share.encode({ target: 500, team });
+  assert.equal(link, "v=1&t=500&tm=2027-02x3");
+  assert.deepEqual(Share.decode(link).team, [{ month: m(2027, 2), count: 3 }]);
+  // On its own the row leaves no list at all.
+  assert.equal(Share.encode({ target: 500, hires: [{ month: m(2027, 1), count: 0.00004 }] }), "v=1&t=500");
+  // The smallest count the link can hold is kept.
+  assert.equal(Share.encode({ team: [{ month: m(2027, 1), count: 0.00005 }] }), "v=1&tm=2027-01x0.0001");
+});
+
+test("whatever counts are typed, a link that was written always opens", () => {
+  for (const count of [0.00001, 0.00004, 0.00005, 0.0001, 0.5, 1, 99999.99996, 100000]) {
+    const link = Share.encode({ quota: 5, team: [{ month: m(2027, 1), count }], hires: [{ month: m(2027, 3), count }] });
+    assert.notEqual(Share.decode(link), null, link);
+  }
+});
