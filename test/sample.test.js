@@ -20,7 +20,9 @@ test("the example is a twelve month plan for 2027 in US dollars", () => {
 
 test("every value in the example is one the math accepts as typed", () => {
   const cleaned = Calc.clean(Sample.EXAMPLE);
-  Object.keys(cleaned).forEach((key) => assert.deepEqual(cleaned[key], Sample.EXAMPLE[key], key));
+  // The example leaves the plan month, booked so far and the lag blank.
+  Object.keys(cleaned).forEach((key) => assert.deepEqual(cleaned[key], Sample.EXAMPLE[key] === undefined ? null : Sample.EXAMPLE[key], key));
+  ["booked", "planMonth", "lag"].forEach((key) => assert.equal(cleaned[key], null, key));
 });
 
 test("the example's seasonality weights are twelve and average 1", () => {
@@ -88,8 +90,10 @@ test("the example's what-ifs", () => {
 });
 
 test("the example names no real company and no person", () => {
-  assert.deepEqual(Object.keys(Sample), ["EXAMPLE"]);
-  Object.keys(Sample.EXAMPLE).forEach((key) => {
-    if (key !== "currency") assert.notEqual(typeof Sample.EXAMPLE[key], "string", key);
+  assert.deepEqual(Object.keys(Sample), ["EXAMPLE", "MID_PERIOD"]);
+  [Sample.EXAMPLE, Sample.MID_PERIOD].forEach((example) => {
+    Object.keys(example).forEach((key) => {
+      if (key !== "currency") assert.notEqual(typeof example[key], "string", key);
+    });
   });
 });

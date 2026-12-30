@@ -73,7 +73,28 @@
               <p class="help" id="months-help" role="status">From 1 to 36. Left blank, it is 12.</p>
               <p class="error" id="months-error" hidden></p>
             </div>
+            <div class="field">
+              <label for="planMonth">Month you are planning in, optional</label>
+              <input id="planMonth" type="text" maxlength="24" autocomplete="off" spellcheck="false" aria-describedby="planMonth-help planMonth-error" />
+              <p class="help" id="planMonth-help">
+                For a period that is already under way. This page never reads the clock on your
+                device, so you pick the month. The months before it are not worked out, and the
+                team you type is the team as it is in this month. Blank means the whole period is
+                planned.
+              </p>
+              <p class="error" id="planMonth-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="booked">Booked so far, optional</label>
+              <input id="booked" type="text" inputmode="decimal" maxlength="24" autocomplete="off" spellcheck="false" aria-describedby="booked-help booked-error" />
+              <p class="help" id="booked-help">
+                Bookings closed before the planning month, as one total. It counts toward the
+                target. Leave out anything closed in the planning month itself.
+              </p>
+              <p class="error" id="booked-error" hidden></p>
+            </div>
           </div>
+          <p class="help" id="plan-note" role="status"></p>
 
           <h3 id="rep-title">2. What one rep books</h3>
           <div class="grid">
@@ -112,6 +133,15 @@
                 twice as much. Empty means every month is the same.
               </p>
               <p class="error" id="season-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="lag">Sales cycle lag (months), optional</label>
+              <input id="lag" type="text" inputmode="numeric" maxlength="8" autocomplete="off" spellcheck="false" aria-describedby="lag-help lag-error" />
+              <p class="help" id="lag-help">
+                Whole months between a rep having capacity and the bookings landing, one value for
+                every rep. Blank or 0 means bookings land in the same month.
+              </p>
+              <p class="error" id="lag-error" hidden></p>
             </div>
           </div>
 
@@ -164,7 +194,7 @@
               <input id="earliestHire" type="text" maxlength="24" autocomplete="off" spellcheck="false" aria-describedby="earliestHire-help earliestHire-error" />
               <p class="help" id="earliestHire-help">
                 For example this month plus the time it takes you to hire. Blank means the first
-                month of the period.
+                month of the period, or the planning month if you typed one.
               </p>
               <p class="error" id="earliestHire-error" hidden></p>
             </div>
@@ -190,6 +220,7 @@
         </form>
         <div class="actions">
           <button type="button" id="load-example" class="button">Load an example</button>
+          <button type="button" id="load-example-mid" class="button">Load a mid-period example</button>
           <button type="button" id="clear" class="button">Clear</button>
           <span id="start-status" class="help" role="status"></span>
         </div>
@@ -244,6 +275,7 @@
           <div id="chart" class="bar-chart" role="img"></div>
 
           <h3 id="months-title">Capacity by month</h3>
+          <p class="help" id="month-note"></p>
           <p class="help" id="outside-note"></p>
           <div class="table-wrap" tabindex="0" role="region" aria-labelledby="months-title">
             <table id="month-table" class="wide" aria-labelledby="months-title">
@@ -333,11 +365,15 @@
           <li><strong>Expected bookings in a month</strong> = ramped-equivalent reps x one ramped rep's month x the month's seasonality factor.</li>
           <li><strong>Attrition</strong>: each month, annual attrition / 12 of each group of reps leaves, counted on the size the group had when it joined the plan. At 12% a year, 1% of the group leaves each month. Leavers work through the month and are gone the next.</li>
           <li><strong>Backfill</strong>: a leaver's seat stays empty for the months to backfill, then a new rep starts at the first ramp month. Backfills can leave too. With no time to backfill, leavers are not replaced.</li>
-          <li><strong>Gap to target</strong> = target - the sum of the months, when that is above zero. Otherwise the plan is over the target by the difference.</li>
-          <li><strong>What one new hire adds</strong> = the sum of that hire's months from the start month to the end of the period, each at its ramp percent, with the same attrition and backfill as everyone else.</li>
+          <li><strong>Sales cycle lag</strong>: with a lag, bookings that land in a month = the ramped-equivalent reps of the month the lag earlier x one ramped rep's month x the landing month's seasonality factor. With no lag, a month's bookings come from its own reps.</li>
+          <li><strong>The months before the plan starts</strong>: with a lag, the first months are booked by the team as it was before the plan starts. The team you typed is taken as it was then: the ramped reps were ramped, each group was that much earlier on the ramp, and nobody who has since left is counted.</li>
+          <li><strong>Lands after the period</strong> = the bookings of the last months' capacity that would land after the period ends. They do not count toward the target, and they are shown as their own figure.</li>
+          <li><strong>Booked so far</strong>: with a planning month after the first month, expected bookings = booked so far + the sum of the months from the planning month on. The months before it are not worked out.</li>
+          <li><strong>Gap to target</strong> = target - expected bookings, when that is half a currency unit or more. Otherwise the plan is on target, or over it by the difference.</li>
+          <li><strong>What one new hire adds</strong> = the sum of that hire's months from the start month to the end of the period, each at its ramp percent, with the same attrition and backfill as everyone else. With a lag, only the bookings that land before the period ends are counted.</li>
           <li><strong>More hires needed</strong> = gap / what one new hire adds, rounded up. The figure before rounding is shown beside it.</li>
           <li><strong>Latest start for each hire</strong>: rounding up leaves some room. Working backwards from the end of the period, the last hire takes the latest start month that room allows, then the one before it, and the rest start in the first month given.</li>
-          <li><strong>Too late</strong>: a start month is flagged when a hire who starts then adds nothing before the period ends.</li>
+          <li><strong>Too late</strong>: a start month is flagged when a hire who starts then adds nothing before the period ends. A lag makes that earlier, by the length of the lag.</li>
           <li><strong>What-if</strong>: the whole plan worked out again with one number changed, attainment or attrition. Both are your own assumptions.</li>
         </ul>
       </section>
@@ -350,8 +386,9 @@
           <li>Reps are counted in fractions. 1.5 reps leaving means that much expected loss, not a person and a half. Hires needed are rounded up to whole people.</li>
           <li>One quota, one attainment and one ramp stand in for every rep. Segments, territories and tenure differ in real teams.</li>
           <li>Attrition is spread evenly over the year and over every group. Real departures come one at a time and often in clusters.</li>
-          <li>Bookings land in the month the capacity exists. There is no sales cycle lag, so a new rep's first deals may close later than this shows.</li>
-          <li>It does not know what is already booked. To plan the rest of a period, type what is left of the target and the months that are left.</li>
+          <li>The sales cycle lag is one whole number of months for every rep and every deal. Real deals close over a spread of times.</li>
+          <li>With a lag, the months before the plan starts use the team you typed, taken back in time. Reps who left before then are not known, so their bookings are not counted.</li>
+          <li>Booked so far is one total for the months before the planning month. Those months are not worked out and not split by month. Anything closed in the planning month itself belongs to the plan, not to the total.</li>
           <li>Nothing is saved. Close or reload the page and the numbers are gone, unless you copied a link or downloaded a file.</li>
         </ul>
       </section>

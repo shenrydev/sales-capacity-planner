@@ -27,14 +27,18 @@
     ["attrition", 100, "Use a percent from 0 to 100."],
     ["whatIfAttainment", Calc.MAX_ATTAINMENT, "Use a percent from 0 to 1,000."],
     ["whatIfAttrition", 100, "Use a percent from 0 to 100."],
+    ["booked", Calc.MAX_MONEY, "That is more than this tool can use."],
   ];
   // Whole numbers: the field's id, the least and the most.
   var WHOLE_FIELDS = [
     ["months", 1, Calc.MAX_MONTHS],
     ["backfill", 0, Calc.MAX_BACKFILL],
+    ["lag", 0, Calc.MAX_LAG],
   ];
-  var MONTH_FIELDS = ["startMonth", "earliestHire"];
-  var MONTH_IDS = { startMonth: "start", earliestHire: "earliestHire" };
+  // The planning month is picked by the person. The page never reads the
+  // clock on the device.
+  var MONTH_FIELDS = ["startMonth", "earliestHire", "planMonth"];
+  var MONTH_IDS = { startMonth: "start", earliestHire: "earliestHire", planMonth: "planMonth" };
   // The two lists of rows: the words for a row's labels.
   var ROW_WORDS = { team: ["Group", "reps"], hire: ["Planned hire", "count"] };
 
@@ -259,6 +263,7 @@
       ? "The period runs from " + F.month(result.inputs.startMonth) + " to " + F.month(result.endMonth) + "."
       : "From 1 to 36. Left blank, it is 12.";
 
+    byId("plan-note").textContent = Report.planNote(result, code, F);
     byId("verdict").textContent = Report.verdict(result, code, F);
     byId("results-body").hidden = !result.ready;
     byId("copy-box").hidden = true;
@@ -273,6 +278,7 @@
     fillRows("month-rows", Report.monthRows(result, code, F).map(function (row) {
       return row.cells;
     }));
+    byId("month-note").textContent = Report.monthNote(result, F);
     byId("outside-note").textContent = Report.outsideNote(result, F);
     fillRows("measure-rows", Report.measures(result, code, F).map(function (row) {
       return [row.label, row.text];
@@ -444,7 +450,7 @@
     }
   });
 
-  ["currency", "start", "earliestHire", "ramp", "season"]
+  ["currency", "start", "earliestHire", "planMonth", "ramp", "season"]
     .concat(
       NUMBER_FIELDS.concat(WHOLE_FIELDS).map(function (field) {
         return field[0];
@@ -467,6 +473,12 @@
     applyValues(Sample.EXAMPLE);
     render();
     setStatus("start-status", "Example loaded. Every number in it is made up.");
+  });
+
+  byId("load-example-mid").addEventListener("click", function () {
+    applyValues(Sample.MID_PERIOD);
+    render();
+    setStatus("start-status", "Mid-period example loaded. Every number in it is made up.");
   });
 
   byId("clear").addEventListener("click", function () {

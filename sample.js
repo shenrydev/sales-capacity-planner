@@ -34,7 +34,19 @@
     whatIfAttrition: 25,
   };
 
-  var api = { EXAMPLE: EXAMPLE };
+  // The same made-up plan three months in: planned in April 2027, with a
+  // made-up total booked in January to March and a sales cycle lag of two
+  // months. A new hire can start in May 2027 at the earliest.
+  var MID_PERIOD = {};
+  Object.keys(EXAMPLE).forEach(function (key) {
+    MID_PERIOD[key] = EXAMPLE[key];
+  });
+  MID_PERIOD.planMonth = month(2027, 4);
+  MID_PERIOD.booked = 1050000;
+  MID_PERIOD.lag = 2;
+  MID_PERIOD.earliestHire = month(2027, 5);
+
+  var api = { EXAMPLE: EXAMPLE, MID_PERIOD: MID_PERIOD };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SalesCapacitySample = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
