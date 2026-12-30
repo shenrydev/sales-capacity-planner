@@ -12,6 +12,9 @@
 //   bf   months to backfill           se  twelve seasonality weights, as 1_1_1.2
 //   ns   non-selling time percent     eh  earliest month a new hire can start
 //   wa   what-if attainment percent   wt  what-if annual attrition percent
+//   bk   bookings closed so far       pm  the month the plan is made in
+//   lg   sales cycle lag in months
+// The last three were added later. A link without them opens as it always did.
 // Every number is plain digits with at most four decimal places, and every
 // month is a year and a month. Anything that is not exactly that is ignored
 // whole.
@@ -39,10 +42,13 @@
     ["ns", "nonSelling", 100, null],
     ["wa", "whatIfAttainment", 1000, null],
     ["wt", "whatIfAttrition", 100, null],
+    ["bk", "booked", 1e12, null],
+    ["lg", "lag", 36, 0],
   ];
   var MONTHS = [
     ["st", "startMonth"],
     ["eh", "earliestHire"],
+    ["pm", "planMonth"],
   ];
   var ROWS = [
     ["tm", "team"],
@@ -141,7 +147,8 @@
 
   // values: { currency, startMonth, months, target, quota, attainment, ramp,
   //           rampedReps, team, hires, attrition, backfill, season,
-  //           nonSelling, earliestHire, whatIfAttainment, whatIfAttrition }
+  //           nonSelling, earliestHire, whatIfAttainment, whatIfAttrition,
+  //           booked, planMonth, lag }
   // A value that is missing or not valid is left out of the link.
   function encode(values) {
     var source = values || {};

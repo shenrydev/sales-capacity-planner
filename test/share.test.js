@@ -12,6 +12,7 @@ const EXAMPLE_LINK =
 const BLANK = {
   currency: null, ramp: null, season: null, months: null, target: null, quota: null, attainment: null, rampedReps: null, attrition: null, backfill: null,
   nonSelling: null, whatIfAttainment: null, whatIfAttrition: null, startMonth: null, earliestHire: null, team: null, hires: null,
+  booked: null, planMonth: null, lag: null,
 };
 
 test("the example becomes one fixed link", () => {
@@ -19,8 +20,9 @@ test("the example becomes one fixed link", () => {
 });
 
 test("the example survives the trip through a link", () => {
-  assert.deepEqual(Share.decode(EXAMPLE_LINK), Sample.EXAMPLE);
-  assert.deepEqual(Share.decode("#" + EXAMPLE_LINK), Sample.EXAMPLE);
+  // A link made before the plan month, booked so far and the lag existed leaves all three blank.
+  assert.deepEqual(Share.decode(EXAMPLE_LINK), Object.assign({}, BLANK, Sample.EXAMPLE));
+  assert.deepEqual(Share.decode("#" + EXAMPLE_LINK), Object.assign({}, BLANK, Sample.EXAMPLE));
 });
 
 test("nothing typed makes a link with only the version, which does not open", () => {
@@ -195,8 +197,12 @@ test("every decoded value is a number, a list of numbers, rows of numbers or a l
         assert.equal(typeof row.month, "number");
         assert.equal(typeof row.count, "number");
       });
+    // The three fields added later are blank in a link made before them.
+    else if (["booked", "planMonth", "lag"].includes(key)) assert.equal(value, null, key);
     else assert.equal(typeof value, "number", key);
   });
+  const later = Share.decode("v=1&bk=1050000&pm=2027-04&lg=2");
+  ["booked", "planMonth", "lag"].forEach((key) => assert.equal(typeof later[key], "number", key));
 });
 
 test("the link uses only letters, digits and five marks", () => {
