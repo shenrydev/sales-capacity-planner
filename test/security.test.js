@@ -16,6 +16,10 @@ const EXAMPLE_LINK =
   "#v=1&cur=USD&st=2027-01&eh=2027-03&n=12&t=6800000&q=900000&a=80&rr=5&at=15&bf=2&ns=8&wa=70&wt=25&rp=0_25_50_75_100" +
   "&se=0.8_0.9_1.1_0.9_1_1.2_0.8_0.7_1.1_1_1.1_1.4&tm=2026-11x2_2026-12x1&hi=2027-02x1_2027-04x1";
 const EXAMPLE_VERDICT = "Short by $1,067,281. You need 3 more hires starting in Mar 2027 (2.64 before rounding up).";
+const MID_LINK =
+  "#v=1&cur=USD&st=2027-01&eh=2027-05&pm=2027-04&n=12&t=6800000&q=900000&a=80&rr=5&at=15&bf=2&ns=8&wa=70&wt=25&bk=1050000&lg=2&rp=0_25_50_75_100" +
+  "&se=0.8_0.9_1.1_0.9_1_1.2_0.8_0.7_1.1_1_1.1_1.4&tm=2026-11x2_2026-12x1&hi=2027-02x1_2027-04x1";
+const MID_VERDICT = "Short by $1,247,571, counting $1,050,000 booked before Apr 2027. You need 6 more hires starting in May 2027 (5.94 before rounding up).";
 const START_VERDICT = "Type the first month of the period, the quota for a ramped rep and the attainment you expect to see the plan.";
 
 // Every file in the project, apart from what git and the editor keep.
@@ -345,11 +349,14 @@ test("the list of files in the project is pinned", () => {
     "test/capacity.test.js",
     "test/csv.test.js",
     "test/format.test.js",
+    "test/legacy.test.js",
     "test/parse.test.js",
+    "test/plan.test.js",
     "test/report.test.js",
     "test/sample.test.js",
     "test/security.test.js",
     "test/share.test.js",
+    "test/simulate.test.js",
   ]);
 });
 
@@ -402,12 +409,12 @@ test("the printed page leaves out the inputs and the buttons", () => {
 test("every control on the page has a label, and every button has words on it", () => {
   const ids = [...html.matchAll(/<(?:input|select|textarea|progress)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(ids, [
-    "currency", "target", "start", "months", "quota", "attainment", "ramp", "nonSelling", "season", "rampedReps", "attrition", "backfill",
+    "currency", "target", "start", "months", "planMonth", "booked", "quota", "attainment", "ramp", "nonSelling", "season", "lag", "rampedReps", "attrition", "backfill",
     "earliestHire", "whatIfAttainment", "whatIfAttrition", "copy-text",
   ]);
   ids.forEach((id) => assert.match(html, new RegExp(`<label for="${id}"`), `${id} has no label`));
   const buttons = [...html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/g)];
-  assert.equal(buttons.length, 8);
+  assert.equal(buttons.length, 9);
   buttons.forEach((m) => {
     assert.ok(m[1].trim().length > 3, m[0]);
     assert.match(m[0], /type="button"/);
@@ -610,7 +617,10 @@ const QUICK_VERDICT = "Short by $1,500,000. You need 2 more hires starting in Ja
 function typeQuick(page, values) {
   Object.keys(values || QUICK).forEach((id) => page.type(id, (values || QUICK)[id]));
 }
-const FIELDS = ["target", "start", "months", "quota", "attainment", "nonSelling", "season", "rampedReps", "attrition", "backfill", "earliestHire", "whatIfAttainment", "whatIfAttrition"];
+const FIELDS = [
+  "target", "start", "months", "planMonth", "booked", "quota", "attainment", "nonSelling", "season", "lag", "rampedReps", "attrition", "backfill", "earliestHire",
+  "whatIfAttainment", "whatIfAttrition",
+];
 
 test("a fresh page has empty fields, the example ramp, one empty row in each list, no results and an unchanged address", () => {
   const page = openPage();
@@ -763,6 +773,14 @@ for (const [id, value, message] of [
   ["months", "0", "Use a whole number from 1 to 36."],
   ["months", "37", "Use a whole number from 1 to 36."],
   ["months", "6.5", "Use a whole number from 1 to 36."],
+  ["lag", "1.5", "Use a whole number from 0 to 36."],
+  ["lag", "37", "Use a whole number from 0 to 36."],
+  ["lag", "<script>alert(1)</script>", "Use a whole number from 0 to 36."],
+  ["booked", "-5", "Use a number of zero or more."],
+  ["booked", "99999999999999", "That is more than this tool can use."],
+  ["booked", "=HYPERLINK(1)", "Use a number of zero or more."],
+  ["planMonth", "today", "Use a year and a month, such as 2027-03 or Mar 2027."],
+  ["planMonth", "2027-00", "Use a year and a month, such as 2027-03 or Mar 2027."],
   ["backfill", "1.5", "Use a whole number from 0 to 36."],
   ["backfill", "x", "Use a whole number from 0 to 36."],
   ["start", "2027-13", "Use a year and a month, such as 2027-03 or Mar 2027."],
@@ -915,6 +933,137 @@ test("the example fills the page with the figures the tests of the math expect",
   );
 });
 
+test("the mid-period example fills the planning month, booked so far and the lag, and the page shows the rest of the period", () => {
+  const page = openPage();
+  page.click("load-example-mid");
+  assert.equal(page.text("start-status"), "Mid-period example loaded. Every number in it is made up.");
+  assert.equal(page.text("verdict"), MID_VERDICT);
+  assert.deepEqual(["planMonth", "booked", "lag", "earliestHire", "start", "months"].map((id) => page.get(id).value), ["2027-04", "1050000", "2", "2027-05", "2027-01", "12"]);
+  assert.equal(page.text("plan-note"), "Planning from Apr 2027. Jan 2027 to Mar 2027 are not worked out, and $1,050,000 booked so far stands in for them. 9 months are left.");
+  assert.deepEqual([0, 1, 2, 3].map((i) => page.text("card-" + i)), ["$5,552,429", "$1,247,571", "6", "May 2027"]);
+  // One row for what is booked, then April to December.
+  assert.equal(page.get("month-rows").children.length, 10);
+  assert.deepEqual(page.rows("month-rows")[0], ["Booked before Apr 2027", "", "", "$1,050,000", "$1,050,000", "$5,750,000"]);
+  assert.deepEqual(page.rows("month-rows")[1], ["Apr 2027", "10", "8.5", "$347,760", "$1,397,760", "$5,402,240"]);
+  assert.match(page.text("month-note"), /^Months before Apr 2027 are not worked out\. .* With a sales cycle lag of 2 months, .* The first 2 months use the team as it was before Apr 2027\.$/);
+  assert.equal(page.get("measure-rows").children.length, 19);
+  assert.deepEqual(page.rows("measure-rows")[9], ["Lands after the period, not counted", "$884,220"]);
+  // The hiring table starts in May, the earliest start typed, and flags the last three months.
+  assert.deepEqual(page.rows("start-rows").map((row) => row[0]), ["May 2027", "Jun 2027", "Jul 2027", "Aug 2027", "Sep 2027", "Oct 2027", "Nov 2027", "Dec 2027"]);
+  assert.deepEqual(page.rows("start-rows").slice(5).map((row) => row[2]), ["Too late, adds nothing", "Too late, adds nothing", "Too late, adds nothing"]);
+  assert.deepEqual(page.rows("schedule-rows"), [["Hires 1 to 6", "May 2027"]]);
+  assert.equal(page.get("working").children.length, 10);
+  assert.match(page.get("chart").attributes["aria-label"], /^Bar chart of cumulative expected bookings\. So far: \$1,050,000\. Apr 2027: \$1,397,760\. .* Dec 2027: \$5,552,429\. Target: \$6,800,000\./);
+  assert.doesNotMatch(page.text("results"), /NaN|Infinity|undefined/);
+  assert.deepEqual(page.replaced, []);
+  // The first example puts the page back to the whole period.
+  page.click("load-example");
+  assert.equal(page.text("verdict"), EXAMPLE_VERDICT);
+  assert.deepEqual(["planMonth", "booked", "lag"].map((id) => page.get(id).value), ["", "", ""]);
+  assert.equal(page.text("plan-note"), "");
+  assert.equal(page.text("month-note"), "");
+  assert.equal(page.get("month-rows").children.length, 12);
+});
+
+test("the mid-period example's link holds the three new numbers, and opening it restores every one", () => {
+  const page = openPage();
+  page.click("load-example-mid");
+  page.click("copy-link");
+  assert.deepEqual(page.copied, [SITE + MID_LINK]);
+  const opened = openPage(MID_LINK);
+  assert.equal(opened.text("verdict"), MID_VERDICT);
+  FIELDS.concat(["ramp", "team-month-0", "team-count-0", "team-month-1", "team-count-1", "hire-month-0", "hire-count-0", "hire-month-1", "hire-count-1"]).forEach((id) =>
+    assert.equal(opened.get(id).value, page.get(id).value, id)
+  );
+  ["month-rows", "measure-rows", "start-rows", "schedule-rows", "whatif-rows"].forEach((id) => assert.deepEqual(opened.rows(id), page.rows(id), id));
+  assert.deepEqual(opened.replaced, [SITE]);
+  page.click("save-csv");
+  const lines = page.downloads[0].text.split("\r\n");
+  assert.ok(lines.includes("Month,Booked before 2027-04,,,,1050000,1050000,5750000,,,"));
+  assert.ok(lines.includes("Typed,Month the plan is made in,2027-04,,,,,,,,"));
+  assert.ok(lines.includes("Typed,Booked so far,1050000,,,,,,,,"));
+  assert.ok(lines.includes("Typed,\"Sales cycle lag, months\",2,,,,,,,,"));
+  assert.ok(lines.includes("Summary,\"Lands after the period, not counted\",884220.39,,,,,,,,"));
+  lines.forEach((line) => assert.doesNotMatch(line, /(^|,)"?[=+@\t-]/, line));
+  lines.forEach((line) => assert.equal(line.replace(/"[^"]*"/g, "x").split(",").length, 11, line));
+});
+
+test("a link made before the three new fields opens with them blank and the answer it always gave", () => {
+  const page = openPage(EXAMPLE_LINK);
+  assert.equal(page.text("verdict"), EXAMPLE_VERDICT);
+  assert.deepEqual(["planMonth", "booked", "lag"].map((id) => page.get(id).value), ["", "", ""]);
+  assert.equal(page.text("plan-note"), "");
+  assert.equal(page.text("month-note"), "");
+  assert.equal(page.get("measure-rows").children.length, 14);
+  assert.equal(page.get("month-rows").children.length, 12);
+  // And it is written back out exactly as it came in.
+  page.click("copy-link");
+  assert.deepEqual(page.copied, [SITE + EXAMPLE_LINK]);
+});
+
+test("typing a planning month, a booked total and a lag changes the answer, and emptying them puts it back", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("ramp", "");
+  const before = page.text("verdict");
+  const beforeRows = page.rows("month-rows");
+  assert.equal(before, "Short by $1,500,000. You need 2 more hires starting in Jan 2027 (1.25 before rounding up).");
+  page.type("planMonth", "Apr 2027");
+  assert.equal(page.text("plan-note"), "Planning from Apr 2027. Jan 2027 to Mar 2027 are not worked out, and with no booked so far total typed they count as $0. 9 months are left.");
+  page.type("booked", "2,500,000");
+  // 2,500,000 booked and nine months at 1,000,000 against 13,500,000: 2,000,000 short, 900,000 a hire.
+  assert.equal(page.text("verdict"), "Short by $2,000,000, counting $2,500,000 booked before Apr 2027. You need 3 more hires starting in Apr 2027 (2.22 before rounding up).");
+  assert.equal(page.text("months-help"), "The period runs from Jan 2027 to Dec 2027.");
+  page.type("lag", "3");
+  // With a lag of 3 an April hire lands July to December: 600,000. 2,000,000 / 600,000 = 3.33.
+  assert.equal(page.text("verdict"), "Short by $2,000,000, counting $2,500,000 booked before Apr 2027. You need 4 more hires starting in Apr 2027 (3.33 before rounding up).");
+  assert.deepEqual(page.rows("start-rows").slice(-3).map((row) => row[2]), ["Too late, adds nothing", "Too late, adds nothing", "Too late, adds nothing"]);
+  assert.equal(page.rows("measure-rows")[9][0], "Lands after the period, not counted");
+  assert.equal(page.rows("measure-rows")[9][1], "$3,000,000");
+  // Typing never touches the address.
+  assert.deepEqual(page.replaced, []);
+  assert.equal(page.location.href, SITE);
+  page.click("copy-link");
+  assert.equal(page.copied[0], SITE + "#v=1&cur=USD&st=2027-01&pm=2027-04&t=13500000&q=1200000&a=100&rr=10&bk=2500000&lg=3");
+  // Blank again is exactly the page as it was.
+  page.type("planMonth", "");
+  assert.equal(page.text("plan-note"), "Type the month you are planning in to use the booked so far total. Until then it is not used.");
+  page.type("booked", "");
+  page.type("lag", "0");
+  assert.equal(page.text("verdict"), before);
+  page.type("lag", "");
+  assert.equal(page.text("verdict"), before);
+  assert.deepEqual(page.rows("month-rows"), beforeRows);
+  assert.equal(page.text("plan-note"), "");
+  assert.equal(page.text("month-note"), "");
+});
+
+test("a planning month outside the period is not used, and the page says why", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("booked", "2500000");
+  page.type("planMonth", "2027-01");
+  assert.equal(page.text("plan-note"), "The planning month is not after the first month of the period, so the whole period is worked out and a booked so far total is not used.");
+  assert.equal(page.text("verdict"), QUICK_VERDICT);
+  page.type("planMonth", "2028-01");
+  assert.equal(page.text("plan-note"), "The planning month is after the period ends, so the whole period is worked out and a booked so far total is not used.");
+  assert.equal(page.text("verdict"), QUICK_VERDICT);
+  assert.equal(page.get("month-rows").children.length, 12);
+});
+
+test("the planning month is a field the person fills in, and nothing fills it for them", () => {
+  const app = read("app.js");
+  assert.match(app, /var MONTH_FIELDS = \["startMonth", "earliestHire", "planMonth"\];/);
+  assert.doesNotMatch(html.match(/<input id="planMonth"[^>]*>/)[0], /value=|placeholder=/);
+  assert.match(html.replace(/\s+/g, " "), /This page never reads the clock on your device, so you pick the month\./);
+  // A fresh page and a cleared page both leave it empty.
+  const page = openPage();
+  assert.equal(page.get("planMonth").value, "");
+  page.click("load-example-mid");
+  page.click("clear");
+  assert.deepEqual(["planMonth", "booked", "lag"].map((id) => page.get(id).value), ["", "", ""]);
+});
+
 test("the chart's bars take their lengths from whole numbers between 0 and 100", () => {
   const page = openPage();
   page.click("load-example");
@@ -1004,6 +1153,12 @@ for (const [name, fragment] of [
   ["a number with an exponent", "#v=1&t=500000&n=1e1"],
   ["one bad value among good ones", "#v=1&st=2027-01&q=900000&a=80&rr=5&t=500000&bf=-1"],
   ["a megabyte of text", "#v=1&t=" + "1".repeat(1000000)],
+  ["markup as a booked so far total", "#v=1&t=500000&bk=<script>alert(1)</script>"],
+  ["a formula as a booked so far total", "#v=1&t=500000&bk==HYPERLINK(1)"],
+  ["a word as a planning month", "#v=1&t=500000&pm=today"],
+  ["markup as a planning month", "#v=1&t=500000&pm=<img src=x onerror=alert(1)>"],
+  ["a lag over 36", "#v=1&st=2027-01&q=900000&a=80&rr=5&t=500000&lg=37"],
+  ["a lag that is not whole", "#v=1&st=2027-01&q=900000&a=80&rr=5&t=500000&lg=1.5"],
   ["an ordinary anchor", "#results"],
 ]) {
   test(`a link with ${name} changes nothing on the page`, () => {
@@ -1110,6 +1265,7 @@ test("print asks the browser to print and changes nothing else", () => {
 test("the example built into the page is loaded without any request", () => {
   const app = read("app.js");
   assert.match(app, /applyValues\(Sample\.EXAMPLE\);/);
+  assert.match(app, /applyValues\(Sample\.MID_PERIOD\);/);
   assert.doesNotMatch(read("sample.js"), /https?:|\.csv|\.json/);
 });
 
@@ -1152,6 +1308,32 @@ test("the README's example figures match a real run of the page", () => {
   });
   page.get("working").children.forEach((line) => assert.ok(readme.includes("- " + line.textContent), line.textContent));
   assert.ok(readme.includes(page.text("hire-note")));
+});
+
+test("the README's mid-period figures match a real run of the page", () => {
+  const page = openPage();
+  page.click("load-example-mid");
+  assert.ok(readme.includes("> " + MID_VERDICT));
+  ["measure-rows", "month-rows", "start-rows", "schedule-rows"].forEach((id) => {
+    page.rows(id).forEach((cells) => assert.ok(readme.includes("| " + cells.join(" | ") + " |"), cells.join(" | ")));
+  });
+  page.get("working").children.forEach((line) => assert.ok(readme.includes("- " + line.textContent), line.textContent));
+  ["hire-note", "plan-note", "month-note", "schedule-note"].forEach((id) => assert.ok(readme.includes(page.text(id)), id));
+  // The same plan with the lag left blank, as the README quotes it.
+  page.type("lag", "");
+  assert.ok(readme.includes('"' + page.text("verdict") + '"'), page.text("verdict"));
+});
+
+test("the lag and booked so far are features now, not limits", () => {
+  for (const text of [html.replace(/\s+/g, " "), readme]) {
+    assert.doesNotMatch(text, /There is no sales cycle lag|It does not know what is already booked/);
+    assert.match(text, /the ramped-equivalent reps of the month the lag earlier x one ramped rep's month x the landing month's seasonality factor/);
+    assert.match(text, /booked so far \+ the sum of the months from the planning month on/);
+    assert.match(text, /half a currency unit or more/);
+    assert.match(text, /nobody who has since left is counted/);
+  }
+  assert.ok(readme.includes("a sales cycle lag of up to 36 months"));
+  assert.equal(require("../capacity.js").MAX_LAG, 36);
 });
 
 test("the README's limits match the code", () => {
@@ -1205,7 +1387,7 @@ test("SECURITY.md names every script the page loads, and the count it gives is r
   // The count of keys a link may hold is the one the code has.
   const share = read("share.js");
   const keys = [...share.slice(share.indexOf("var NUMBERS"), share.indexOf("var NUMBER =")).matchAll(/\["([a-z]{1,3})", "/g)].map((m) => m[1]);
-  assert.equal(keys.length + 3, 17);
-  assert.match(security, /a fixed list of seventeen keys/);
+  assert.equal(keys.length + 3, 20);
+  assert.match(security, /a fixed list of twenty keys/);
   assert.equal(require("../share.js").MAX_LENGTH, 2000);
 });
