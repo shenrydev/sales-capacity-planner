@@ -46,6 +46,11 @@
 
   var esc = escapeMarkdown;
 
+  // For a list of cells, where the position must not be read as a limit.
+  function one(value) {
+    return escapeMarkdown(value);
+  }
+
   // "a", "a and b" or "a, b and c".
   function join(items) {
     if (items.length < 2) return items.join("");
@@ -131,7 +136,7 @@
     function row(label, text, value) {
       rows.push({ label: label, text: text, value: value });
     }
-    row("Period", period(result, F) + " (" + F.plural(c.months, "month", "months") + ")", c.months);
+    row("Period", period(result, F) + " (" + F.plural(c.months, "month", "months") + ")", "");
     row("Bookings target", result.hasTarget ? money(c.target) : "Type a target", result.hasTarget ? num(c.target) : "");
     row("Expected bookings", money(result.total), num(result.total));
     if (result.hasTarget && !result.short) row("Over target by", money(result.surplus), num(result.surplus));
@@ -393,7 +398,7 @@
 
     lines.push("", "### Capacity by month", "", "| Month | Reps on the team | Ramped-equivalent reps | Expected bookings | Cumulative bookings | Target left |", "| --- | --- | --- | --- | --- | --- |");
     monthRows(result, currency, F).forEach(function (row) {
-      lines.push("| " + row.cells.map(esc).join(" | ") + " |");
+      lines.push("| " + row.cells.map(one).join(" | ") + " |");
     });
     var outside = outsideNote(result, F);
     if (outside !== "") lines.push("", outside);
@@ -403,7 +408,7 @@
     if (starts.length > 0) {
       lines.push("", "| If every new hire starts in | One hire adds | Hires needed |", "| --- | --- | --- |");
       starts.forEach(function (row) {
-        lines.push("| " + row.cells.map(esc).join(" | ") + " |");
+        lines.push("| " + row.cells.map(one).join(" | ") + " |");
       });
     }
     var schedule = scheduleRows(result, F);
@@ -417,11 +422,11 @@
     var whatIf = whatIfRows(result, currency, F);
     if (whatIf.length > 0) {
       var headings = whatIfHeadings(result, F);
-      lines.push("", "### What-if", "", whatIfNote(result), "", "| Measure | " + headings.map(esc).join(" | ") + " |", "| --- |" + headings.map(function () {
+      lines.push("", "### What-if", "", whatIfNote(result), "", "| Measure | " + headings.map(one).join(" | ") + " |", "| --- |" + headings.map(function () {
         return " --- |";
       }).join(""));
       whatIf.forEach(function (row) {
-        lines.push("| " + esc(row.label) + " | " + row.cells.map(esc).join(" | ") + " |");
+        lines.push("| " + esc(row.label) + " | " + row.cells.map(one).join(" | ") + " |");
       });
     }
 
