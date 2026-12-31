@@ -143,3 +143,94 @@ OLD_LINKS.forEach(([link, verdict], index) => {
     assert.equal(result.firstMonth, values.startMonth);
   });
 });
+
+// Links made before teams, the cost of a rep, dated departures and empty
+// seats existed. These could already hold a planning month, a booked so far
+// total and a lag. The figures below were recorded from the code as it was
+// before those four additions.
+const MID_LINK =
+  "v=1&cur=USD&st=2027-01&eh=2027-05&pm=2027-04&n=12&t=6800000&q=900000&a=80&rr=5&at=15&bf=2&ns=8&wa=70&wt=25&bk=1050000&lg=2&rp=0_25_50_75_100" +
+  "&se=0.8_0.9_1.1_0.9_1_1.2_0.8_0.7_1.1_1_1.1_1.4&tm=2026-11x2_2026-12x1&hi=2027-02x1_2027-04x1";
+const MID_LENGTH = 11409;
+const MID_HASH = 457237005;
+const LATER = { short: 245, planning: 203, lag: 306, links: 102989360, length: 3461359, outputs: 3581573997 };
+
+// A plan with every field a link could hold before teams, cost, departures and seats.
+function laterPlan(random) {
+  const pick = (low, high) => low + Math.floor(random() * (high - low + 1));
+  const maybe = (chance, make) => (random() < chance ? make() : null);
+  const startMonth = pick(2020, 2030) * 12 + pick(0, 11);
+  const months = maybe(0.85, () => pick(1, 36));
+  const length = months === null ? 12 : months;
+  const quota = pick(10, 2000) * 1000;
+  const rampedReps = random() < 0.2 ? Math.round(random() * 3000) / 100 : pick(0, 30);
+  const ramp = [];
+  const steps = pick(0, 8);
+  for (let i = 0; i < steps; i++) ramp.push(Math.min(100, Math.round((100 * i) / steps + random() * 20)));
+  const rows = (before) => {
+    const list = [];
+    const count = pick(0, 3);
+    for (let i = 0; i < count; i++) list.push({ month: startMonth + (before ? -pick(1, 12) : pick(0, length + 2)), count: random() < 0.2 ? pick(1, 40) / 4 : pick(1, 6) });
+    return list;
+  };
+  return {
+    currency: ["USD", "EUR", "GBP", "CAD", "AUD"][pick(0, 4)],
+    startMonth,
+    months,
+    target: maybe(0.9, () => Math.round((quota / 12) * length * (rampedReps + 1) * (0.3 + random() * 1.7))),
+    quota,
+    attainment: Math.round(random() * 15000) / 100,
+    ramp,
+    rampedReps,
+    team: rows(true),
+    hires: rows(false),
+    attrition: maybe(0.6, () => Math.round(random() * 600) / 10),
+    backfill: maybe(0.5, () => pick(0, 6)),
+    season: maybe(0.4, () => Array.from({ length: 12 }, () => Math.round((0.2 + random() * 1.8) * 10) / 10)),
+    nonSelling: maybe(0.4, () => pick(0, 30)),
+    earliestHire: maybe(0.5, () => startMonth + pick(0, length)),
+    whatIfAttainment: maybe(0.3, () => pick(0, 150)),
+    whatIfAttrition: maybe(0.3, () => pick(0, 80)),
+    planMonth: maybe(0.7, () => startMonth + pick(-1, length + 1)),
+    booked: maybe(0.6, () => Math.round(random() * (quota / 12) * length * (rampedReps + 1) * 0.5)),
+    lag: maybe(0.75, () => (random() < 0.15 ? pick(0, 36) : pick(0, 6))),
+  };
+}
+
+test("the mid-period example's link, made before teams and cost, still gives the same summary and download, character for character", () => {
+  const text = shown(MID_LINK);
+  assert.equal(text.length, MID_LENGTH);
+  assert.equal(hash(text), MID_HASH);
+  assert.equal(Share.encode(Sample.MID_PERIOD), MID_LINK);
+});
+
+test("400 links with a planning month, booked so far and a lag, made from a fixed seed, are written the same and open to the same figures as before", () => {
+  const random = seeded(20261231);
+  const seen = { short: 0, planning: 0, lag: 0, links: 0x811c9dc5, length: 0, outputs: 0x811c9dc5 };
+  for (let i = 0; i < 400; i++) {
+    const link = Share.encode(laterPlan(random));
+    seen.links = hash(link, seen.links);
+    const text = shown(link);
+    seen.outputs = hash(text, seen.outputs);
+    seen.length += text.length;
+    if (/^Short by /.test(text)) seen.short += 1;
+    if (/Planning from/.test(text)) seen.planning += 1;
+    if (/Sales cycle lag/.test(text)) seen.lag += 1;
+  }
+  assert.deepEqual(seen, LATER);
+});
+
+OLD_LINKS.concat([[MID_LINK, "Short by $1,247,571, counting $1,050,000 booked before Apr 2027. You need 6 more hires starting in May 2027 (5.94 before rounding up)."]]).forEach(([link, verdict], index) => {
+  test(`link ${index + 1} made before teams, cost, departures and seats turns none of them on`, () => {
+    const values = Share.decode("#" + link);
+    ["cost", "teamTarget", "departures", "seats", "extra"].forEach((key) => assert.equal(values[key], null, key));
+    const result = Calc.calculate(values);
+    assert.equal(Report.verdict(result, "USD", F), verdict);
+    assert.equal(result.teams, null);
+    assert.deepEqual(result.options, []);
+    assert.equal(result.cost, null);
+    assert.deepEqual(result.dated, { gone: 0, capped: 0, early: 0, late: 0, filled: 0, seatsEarly: 0, seatsLate: 0, stillEmpty: 0 });
+    // And the link is written back out as it came in, apart from the order the keys are written in.
+    assert.deepEqual(Share.encode(values).split("&").sort(), link.split("&").sort());
+  });
+});

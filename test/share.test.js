@@ -12,7 +12,7 @@ const EXAMPLE_LINK =
 const BLANK = {
   currency: null, ramp: null, season: null, months: null, target: null, quota: null, attainment: null, rampedReps: null, attrition: null, backfill: null,
   nonSelling: null, whatIfAttainment: null, whatIfAttrition: null, startMonth: null, earliestHire: null, team: null, hires: null,
-  booked: null, planMonth: null, lag: null,
+  booked: null, planMonth: null, lag: null, cost: null, teamTarget: null, departures: null, seats: null, extra: null,
 };
 
 test("the example becomes one fixed link", () => {
@@ -198,7 +198,7 @@ test("every decoded value is a number, a list of numbers, rows of numbers or a l
         assert.equal(typeof row.count, "number");
       });
     // The three fields added later are blank in a link made before them.
-    else if (["booked", "planMonth", "lag"].includes(key)) assert.equal(value, null, key);
+    else if (["booked", "planMonth", "lag", "cost", "teamTarget", "departures", "seats", "extra"].includes(key)) assert.equal(value, null, key);
     else assert.equal(typeof value, "number", key);
   });
   const later = Share.decode("v=1&bk=1050000&pm=2027-04&lg=2");

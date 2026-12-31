@@ -21,8 +21,10 @@ test("the example is a twelve month plan for 2027 in US dollars", () => {
 test("every value in the example is one the math accepts as typed", () => {
   const cleaned = Calc.clean(Sample.EXAMPLE);
   // The example leaves the plan month, booked so far and the lag blank.
-  Object.keys(cleaned).forEach((key) => assert.deepEqual(cleaned[key], Sample.EXAMPLE[key] === undefined ? null : Sample.EXAMPLE[key], key));
-  ["booked", "planMonth", "lag"].forEach((key) => assert.equal(cleaned[key], null, key));
+  // It also has no cost, no dated departures, no empty seats and one team: a list that is not typed is empty.
+  const lists = ["departures", "seats", "extra"];
+  Object.keys(cleaned).forEach((key) => assert.deepEqual(cleaned[key], Sample.EXAMPLE[key] === undefined ? (lists.includes(key) ? [] : null) : Sample.EXAMPLE[key], key));
+  ["booked", "planMonth", "lag", "cost", "teamTarget"].forEach((key) => assert.equal(cleaned[key], null, key));
 });
 
 test("the example's seasonality weights are twelve and average 1", () => {
@@ -90,10 +92,12 @@ test("the example's what-ifs", () => {
 });
 
 test("the example names no real company and no person", () => {
-  assert.deepEqual(Object.keys(Sample), ["EXAMPLE", "MID_PERIOD"]);
-  [Sample.EXAMPLE, Sample.MID_PERIOD].forEach((example) => {
+  assert.deepEqual(Object.keys(Sample), ["EXAMPLE", "MID_PERIOD", "TEAMS"]);
+  [Sample.EXAMPLE, Sample.MID_PERIOD, Sample.TEAMS].forEach((example) => {
     Object.keys(example).forEach((key) => {
       if (key !== "currency") assert.notEqual(typeof example[key], "string", key);
     });
   });
+  // The teams are numbered, never named: no text anywhere in a team.
+  assert.doesNotMatch(JSON.stringify(Sample.TEAMS.extra), /"[^"]*":\s*"/);
 });

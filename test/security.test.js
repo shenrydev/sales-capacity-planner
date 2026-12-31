@@ -206,7 +206,13 @@ test("values from a link reach the fields only as numbers, months and a listed c
     "F.isoMonth(values[name])",
     "listText(values.ramp)",
     "listText(values.season)",
+    "datedText(values.departures)",
+    "datedText(values.seats)",
   ]);
+  // A month and a count are each written out again from a number.
+  assert.match(apply, /return F\.isoMonth\(row\.month\) \+ " x " \+ numberText\(row\.count\);/);
+  // A team after the first is filled the same way, one fixed field at a time.
+  assert.match(apply, /texts\[key\] = field\[3\] === "rows" \? datedText\(source\[key\]\) : field\[3\] === "ramp" \? listText\(source\[key\]\) : numberText\(source\[key\]\);/);
 });
 
 test("typing never changes the address, so the numbers stay out of browser history", () => {
@@ -285,7 +291,10 @@ test("the only attributes a script sets are a fixed, harmless few", () => {
 test("an element id made by a script is a fixed word and a position, never typed text", () => {
   const app = read("app.js");
   const ids = [...app.matchAll(/rowField\(([^,]+),/g)].map((m) => m[1]).filter((id) => id !== "id");
-  assert.deepEqual(ids, ['kind + "-month-" + index', 'kind + "-count-" + index']);
+  // The third is a field of a team after the first: a word from the fixed list EXTRA_FIELDS and the team's position.
+  assert.deepEqual(ids, ['kind + "-month-" + index', 'kind + "-count-" + index', '"extra-" + key + "-" + index']);
+  const keys = [...app.slice(app.indexOf("var EXTRA_FIELDS = ["), app.indexOf("var EXTRA_MOST")).matchAll(/^    \["([a-zA-Z]+)", "([^"]+)", (24|300), "(money|attainment|ramp|reps|rows)"\],$/gm)].map((m) => m[1]);
+  assert.deepEqual(keys, ["target", "quota", "attainment", "ramp", "rampedReps", "team", "hires", "departures", "seats", "cost"]);
   assert.equal(app.match(/\.id = /g).length, 1);
   // The word is one of two, fixed in the script.
   const kinds = [...app.matchAll(/(?:buildRows|addRow|readRows)\(([^)]*)\)/g)].map((m) => m[1]);
@@ -357,6 +366,7 @@ test("the list of files in the project is pinned", () => {
     "test/security.test.js",
     "test/share.test.js",
     "test/simulate.test.js",
+    "test/teams.test.js",
   ]);
 });
 
@@ -409,12 +419,12 @@ test("the printed page leaves out the inputs and the buttons", () => {
 test("every control on the page has a label, and every button has words on it", () => {
   const ids = [...html.matchAll(/<(?:input|select|textarea|progress)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(ids, [
-    "currency", "target", "start", "months", "planMonth", "booked", "quota", "attainment", "ramp", "nonSelling", "season", "lag", "rampedReps", "attrition", "backfill",
-    "earliestHire", "whatIfAttainment", "whatIfAttrition", "copy-text",
+    "currency", "target", "start", "months", "planMonth", "booked", "quota", "attainment", "ramp", "nonSelling", "season", "lag", "cost", "rampedReps", "attrition", "backfill",
+    "departures", "seats", "earliestHire", "whatIfAttainment", "whatIfAttrition", "teamTarget", "copy-text",
   ]);
   ids.forEach((id) => assert.match(html, new RegExp(`<label for="${id}"`), `${id} has no label`));
   const buttons = [...html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/g)];
-  assert.equal(buttons.length, 9);
+  assert.equal(buttons.length, 11);
   buttons.forEach((m) => {
     assert.ok(m[1].trim().length > 3, m[0]);
     assert.match(m[0], /type="button"/);
@@ -619,8 +629,16 @@ function typeQuick(page, values) {
 }
 const FIELDS = [
   "target", "start", "months", "planMonth", "booked", "quota", "attainment", "nonSelling", "season", "lag", "rampedReps", "attrition", "backfill", "earliestHire",
-  "whatIfAttainment", "whatIfAttrition",
+  "whatIfAttainment", "whatIfAttrition", "cost", "departures", "seats", "teamTarget",
 ];
+// The fields of a team after the first, as the page names them.
+const TEAM_KEYS = ["target", "quota", "attainment", "ramp", "rampedReps", "team", "hires", "departures", "seats", "cost"];
+const TEAMS_LINK =
+  "#v=1&cur=USD&st=2027-01&eh=2027-03&n=12&t=9400000&q=900000&a=80&rr=5&at=15&bf=2&ns=8&wa=70&wt=25&c=180000&t1=6800000&rp=0_25_50_75_100" +
+  "&se=0.8_0.9_1.1_0.9_1_1.2_0.8_0.7_1.1_1_1.1_1.4&tm=2026-11x2_2026-12x1&hi=2027-02x1_2027-04x1&dp=2027-05x1&es=2027-02x1" +
+  "&t2=2600000&q2=500000&a2=85&rr2=4&c2=130000&rp2=0_50_100&tm2=2026-12x1&hi2=2027-03x1&es2=2027-03x1";
+const TEAMS_VERDICT = "Short by $1,005,634 across 2 teams. Hired into one team alone, that is 3 more hires in team 1 starting in Mar 2027, or 4 in team 2 starting in Mar 2027.";
+const DATED_MESSAGE = "Use up to 12 months with commas between, such as 2027-05 or 2027-05 x 2. Left out until then.";
 
 test("a fresh page has empty fields, the example ramp, one empty row in each list, no results and an unchanged address", () => {
   const page = openPage();
@@ -790,6 +808,19 @@ for (const [id, value, message] of [
   ["season", "1, 1, 1", "Use twelve numbers, January to December, that are not all zero. Until then every month counts the same."],
   ["season", "0 0 0 0 0 0 0 0 0 0 0 0", "Use twelve numbers, January to December, that are not all zero. Until then every month counts the same."],
   ["season", "<img src=x onerror=alert(1)>", "Use twelve numbers, January to December, that are not all zero. Until then every month counts the same."],
+  ["cost", "a lot", "Use a number of zero or more."],
+  ["cost", "-180000", "Use a number of zero or more."],
+  ["cost", "99999999999999", "That is more than this tool can use."],
+  ["cost", "<script>alert(1)</script>", "Use a number of zero or more."],
+  ["teamTarget", "=1+1", "Use a number of zero or more."],
+  ["departures", "soon", DATED_MESSAGE],
+  ["departures", "2027-05 x 0", DATED_MESSAGE],
+  ["departures", "2027-13", DATED_MESSAGE],
+  ["departures", "<script>alert(1)</script>", DATED_MESSAGE],
+  ["departures", Array(13).fill("2027-05").join(", "), DATED_MESSAGE],
+  ["seats", "2027-02 x many", DATED_MESSAGE],
+  ["seats", "<img src=x onerror=alert(1)>", DATED_MESSAGE],
+  ["seats", "2027-02 x 100001", DATED_MESSAGE],
 ]) {
   test(`typing ${JSON.stringify(value)} into ${id} shows a plain message and treats the field as blank`, () => {
     const page = openPage();
@@ -1271,6 +1302,311 @@ test("the example built into the page is loaded without any request", () => {
 
 // The numbers and links in the docs are checked against the code, so the
 // docs cannot drift from what the page does.
+// Teams, the cost of the hires needed, dated departures and empty seats, on the page.
+
+test("a fresh page has no team after the first, and says no attrition is in use once the basics are typed", () => {
+  const page = openPage();
+  assert.equal(page.get("extra-teams").children.length, 0);
+  assert.equal(page.text("attrition-note"), "");
+  assert.equal(page.text("teams-note"), "");
+  typeQuick(page);
+  assert.equal(page.text("attrition-note"), "Attrition in use: none. No attrition percent and no dated departure in the period is typed, so nobody leaves.");
+  assert.equal(page.text("attrition-use"), page.text("attrition-note"));
+  ["teams-results", "option-wrap", "cost-results"].forEach((id) => assert.equal(page.get(id).hidden, true, id));
+  assert.equal(page.text("dated-note"), "");
+});
+
+test("the example is the plan it always was: the page adds one line on attrition and nothing else", () => {
+  const page = openPage();
+  page.click("load-example");
+  assert.equal(page.text("attrition-note"), "Attrition in use: evenly spread, at 15% a year. No dated departure in the period is typed.");
+  ["teams-results", "option-wrap", "cost-results"].forEach((id) => assert.equal(page.get(id).hidden, true, id));
+  ["cost", "departures", "seats", "teamTarget"].forEach((id) => assert.equal(page.get(id).value, "", id));
+  assert.equal(page.get("extra-teams").children.length, 0);
+});
+
+test("typing a cost shows the cost of the hires beside the bookings they add, and leaves the answer alone", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("cost", "120,000");
+  assert.equal(page.text("verdict"), QUICK_VERDICT);
+  assert.equal(page.get("cost-results").hidden, false);
+  // Two hires for twelve months at 10,000 a month. On the ramp the page starts with, each books 9.5 months of 100,000.
+  assert.deepEqual(page.rows("cost-rows"), [["The gap to target", "2", "Jan 2027", "$240,000", "$1,900,000", "7.92"]]);
+  assert.deepEqual(page.get("cost-head").children.map((cell) => cell.textContent), ["For", "Hires", "Starting in", "Cost in the period", "Bookings added in the period", "Bookings added / cost"]);
+  assert.match(page.text("cost-note"), /It is a division and nothing more: this page does not say what ratio is good\.$/);
+  const rows = page.rows("measure-rows");
+  assert.deepEqual(rows.slice(-3), [["Cost of those hires in the period", "$240,000"], ["Bookings those hires add in the period", "$1,900,000"], ["Bookings added / cost", "7.92"]]);
+  // With the target met there is nothing to cost.
+  page.type("target", "100");
+  assert.equal(page.get("cost-wrap").hidden, true);
+  assert.equal(page.text("cost-note"), "No more hires are needed, so there is no cost of more hires to show.");
+  page.type("cost", "");
+  assert.equal(page.get("cost-results").hidden, true);
+});
+
+test("typing a dated departure and an empty seat changes the plan, and the page states which attrition is in use", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.type("departures", "Mar 2027");
+  // Nine months without one rep: 900,000 more to find, and a hire on the page's ramp adds 950,000.
+  assert.equal(page.text("verdict"), "Short by $2,400,000. You need 3 more hires starting in Jan 2027 (2.53 before rounding up).");
+  assert.equal(page.text("attrition-note"), "Attrition in use: dated departures only. 1 rep leaves after the month named. No attrition percent is typed, so nobody else leaves.");
+  assert.deepEqual(page.rows("month-rows").slice(2, 4).map((row) => row[1]), ["10", "9"]);
+  page.type("attrition", "12");
+  assert.match(page.text("attrition-note"), /^Attrition in use: both\. 1 rep leaves after the month named, and 12% a year is spread evenly over everyone else\./);
+  page.type("attrition", "");
+  page.type("seats", "2027-07 x 1");
+  // Ten for three months and nine for nine is 11,100,000. The seat's new rep, on the page's ramp, adds 3.5 months from July.
+  assert.equal(page.rows("measure-rows").find((row) => row[0] === "Expected bookings")[1], "$11,450,000");
+  assert.deepEqual(page.rows("measure-rows").filter((row) => /Attrition in use|dated departure|Empty seats/.test(row[0])), [
+    ["Attrition in use", "Dated departures only"],
+    ["Reps who leave on a dated departure in the period", "1"],
+    ["Empty seats filled in the period", "1"],
+  ]);
+  // Rows that cannot be used are named.
+  page.type("departures", "2026-12, 2027-03, 2028-02");
+  assert.equal(page.text("dated-note"), "Left out: 1 dated departure is before the plan starts, so that rep is taken as already gone; 1 dated departure is after the period ends.");
+  // Emptying both puts the plan back.
+  page.type("departures", "");
+  page.type("seats", "");
+  assert.equal(page.text("verdict"), QUICK_VERDICT);
+  assert.equal(page.text("dated-note"), "");
+});
+
+test("a team can be added, filled and taken away, and focus follows", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.click("add-extra");
+  assert.equal(page.get("extra-teams").children.length, 1);
+  assert.equal(page.focused[page.focused.length - 1], "extra-target-0");
+  // A team with nothing typed changes nothing.
+  assert.equal(page.text("verdict"), QUICK_VERDICT);
+  assert.equal(page.text("teams-note"), "");
+  page.type("extra-rampedReps-0", "4");
+  assert.equal(page.text("verdict"), QUICK_VERDICT);
+  assert.equal(page.text("teams-note"), "Team 2 is left out until it has a quota and an attainment.");
+  page.type("extra-quota-0", "600,000");
+  page.type("extra-attainment-0", "100%");
+  // Ten reps at 100,000 and four at 50,000 a month: 14,400,000 against 13,500,000.
+  assert.equal(page.text("verdict"), "On plan across 2 teams. Expected bookings of $14,400,000 are $900,000 over the target. No more hires are needed.");
+  assert.equal(page.text("teams-note"), "2 teams are in the plan: team 1 and team 2.");
+  assert.equal(page.get("teams-results").hidden, false);
+  assert.deepEqual(page.rows("byteam-rows").map((row) => [row[0], row[4]]), [["Team 1", "$12,000,000"], ["Team 2", "$2,400,000"], ["All teams", "$14,400,000"]]);
+  page.type("target", "15,000,000");
+  assert.equal(page.text("verdict"), "Short by $600,000 across 2 teams. Hired into one team alone, that is 1 more hire in team 1 starting in Jan 2027, or 2 in team 2 starting in Jan 2027.");
+  // Team 2 has no ramp of its own, so its hire is on team 1's: 9.5 months of 50,000.
+  assert.deepEqual(page.rows("option-rows"), [["Team 1", "$950,000", "1 (0.63 before rounding up)", "Jan 2027"], ["Team 2", "$475,000", "2 (1.26 before rounding up)", "Jan 2027"]]);
+  assert.equal(page.get("start-wrap").hidden, true);
+  assert.equal(page.get("schedule-wrap").hidden, true);
+  // Taking the team away puts the plan back, and focus goes to the button that adds one.
+  const remove = page.get("extra-teams").children[0].children[2].children[0];
+  assert.equal(remove.textContent, "Remove team 2");
+  remove.click();
+  assert.equal(page.get("extra-teams").children.length, 0);
+  assert.equal(page.focused[page.focused.length - 1], "add-extra");
+  assert.equal(page.get("teams-results").hidden, true);
+  assert.equal(page.text("verdict"), "Short by $3,000,000. You need 4 more hires starting in Jan 2027 (3.16 before rounding up).");
+});
+
+test("the page takes six teams and says so at the seventh", () => {
+  const page = openPage();
+  for (let i = 0; i < 5; i++) page.click("add-extra");
+  assert.equal(page.get("extra-teams").children.length, 5);
+  assert.equal(page.get("extra-error").hidden, true);
+  page.click("add-extra");
+  assert.equal(page.get("extra-teams").children.length, 5);
+  assert.equal(page.text("extra-error"), "This page takes 6 teams at most.");
+});
+
+test("every field of a team gets a label that names the team, and an id made of fixed words and a position", () => {
+  const page = openPage();
+  page.click("add-extra");
+  page.click("add-extra");
+  const labels = page.made.filter((node) => node.tagName === "label" && /^extra-/.test(node.attributes.for || ""));
+  assert.equal(labels.length, 30);
+  [0, 1].forEach((index) => {
+    TEAM_KEYS.forEach((key) => {
+      const id = "extra-" + key + "-" + index;
+      assert.ok(page.get(id), id);
+      const label = labels.filter((node) => node.attributes.for === id).pop();
+      assert.match(label.textContent, new RegExp("^Team " + (index + 2) + " "), id);
+    });
+  });
+  assert.equal(page.get("extra-teams").children[1].children[0].textContent, "Team 3");
+});
+
+test("a field of a team that cannot be read is named in fixed words and left out", () => {
+  const page = openPage();
+  typeQuick(page);
+  page.click("add-extra");
+  page.type("extra-quota-0", "600000");
+  page.type("extra-attainment-0", "100");
+  page.type("extra-rampedReps-0", "4");
+  const good = page.text("verdict");
+  page.type("extra-hires-0", "<script>alert(1)</script>");
+  page.type("extra-ramp-0", "0, fast");
+  page.type("extra-cost-0", "-5");
+  assert.equal(
+    page.text("extra-error"),
+    "Not read, and left out until fixed. Team 2: ramp, blank for the same as team 1; planned hires, by start month; cost of one rep, for a year, optional."
+  );
+  assert.equal(page.text("verdict"), good);
+  page.made.forEach((node) => assert.ok(!node.text.includes("<script>") && !node.text.includes("fast")));
+  page.type("extra-hires-0", "");
+  page.type("extra-ramp-0", "");
+  page.type("extra-cost-0", "");
+  assert.equal(page.get("extra-error").hidden, true);
+});
+
+test("the two team example fills the page, with a table for the teams, the hires by team and the cost", () => {
+  const page = openPage();
+  page.click("load-example-teams");
+  assert.equal(page.text("start-status"), "Two team example loaded. Every number in it is made up.");
+  assert.equal(page.text("verdict"), TEAMS_VERDICT);
+  assert.deepEqual(["target", "teamTarget", "cost", "departures", "seats"].map((id) => page.get(id).value), ["9400000", "6800000", "180000", "2027-05 x 1", "2027-02 x 1"]);
+  assert.deepEqual(TEAM_KEYS.map((key) => page.get("extra-" + key + "-0").value), ["2600000", "500000", "85", "0, 50, 100", "4", "2026-12 x 1", "2027-03 x 1", "", "2027-03 x 1", "130000"]);
+  assert.deepEqual([0, 1, 2, 3].map((i) => page.text("card-" + i + "-label")), ["Expected bookings", "Gap to target", "Fewest more hires, in one team", "Hired into"]);
+  assert.deepEqual([0, 1, 2, 3].map((i) => page.text("card-" + i)), ["$8,394,366", "$1,005,634", "3", "Team 1, from Mar 2027"]);
+  assert.equal(page.get("byteam-rows").children.length, 3);
+  assert.equal(page.get("option-rows").children.length, 2);
+  assert.equal(page.get("cost-rows").children.length, 4);
+  assert.equal(page.get("month-rows").children.length, 12);
+  assert.match(page.text("attrition-note"), /^Attrition in use: both\. 1 rep leaves after the month named, and 15% a year/);
+  assert.doesNotMatch(page.text("results"), /NaN|Infinity|undefined/);
+  assert.deepEqual(page.replaced, []);
+  // The first example puts the page back to one team, and its labels with it.
+  page.click("load-example");
+  assert.equal(page.text("verdict"), EXAMPLE_VERDICT);
+  assert.equal(page.get("extra-teams").children.length, 0);
+  assert.deepEqual([2, 3].map((i) => page.text("card-" + i + "-label")), ["More hires needed", "New hires start in"]);
+  assert.equal(page.get("measure-rows").children.length, 14);
+  ["teams-results", "option-wrap", "cost-results"].forEach((id) => assert.equal(page.get(id).hidden, true, id));
+  // And clearing empties the teams too.
+  page.click("load-example-teams");
+  page.click("clear");
+  assert.equal(page.get("extra-teams").children.length, 0);
+  FIELDS.forEach((id) => assert.equal(page.get(id).value, "", id));
+});
+
+test("the two team example's link holds every team's numbers, and opening it restores every one", () => {
+  const page = openPage();
+  page.click("load-example-teams");
+  page.click("copy-link");
+  assert.deepEqual(page.copied, [SITE + TEAMS_LINK]);
+  const opened = openPage(TEAMS_LINK);
+  assert.equal(opened.text("verdict"), TEAMS_VERDICT);
+  FIELDS.concat(["ramp"], TEAM_KEYS.map((key) => "extra-" + key + "-0")).forEach((id) => assert.equal(opened.get(id).value, page.get(id).value, id));
+  ["month-rows", "measure-rows", "byteam-rows", "option-rows", "cost-rows", "whatif-rows"].forEach((id) => assert.deepEqual(opened.rows(id), page.rows(id), id));
+  assert.deepEqual(opened.replaced, [SITE]);
+  opened.click("copy-link");
+  assert.deepEqual(opened.copied, [SITE + TEAMS_LINK]);
+  // The download keeps its eleven columns and has no formula cell.
+  page.click("save-csv");
+  const lines = page.downloads[0].text.split("\r\n");
+  assert.equal(page.downloads[0].name, "sales-capacity-plan.csv");
+  assert.ok(lines.includes('Typed,"Cost of one rep, a year",180000,,,,,,,,'));
+  assert.ok(lines.includes('"Typed, team 2","Quota for a fully ramped rep, a year",500000,,,,,,,,'));
+  assert.ok(lines.includes('"Overall gap, all hires in one team",Team 1,2027-03,,,,,,404897.72,3,2.4837'));
+  lines.forEach((line) => assert.doesNotMatch(line, /(^|,)"?[=+@\t-]/, line));
+  lines.forEach((line) => assert.equal(line.replace(/"[^"]*"/g, "x").split(",").length, 11, line));
+});
+
+test("a link that names team 4 opens with blank teams 2 and 3 before it, and they stay out of the plan", () => {
+  const page = openPage("#v=1&st=2027-01&q=1200000&a=100&rr=10&q4=600000&a4=100&rr4=4");
+  assert.equal(page.get("extra-teams").children.length, 3);
+  assert.equal(page.get("extra-quota-2").value, "600000");
+  assert.equal(page.get("extra-quota-0").value, "");
+  assert.equal(page.text("teams-note"), "2 teams are in the plan: team 1 and team 4.");
+  assert.equal(page.text("verdict"), "Expected bookings for Jan 2027 to Dec 2027 are $14,400,000 across 2 teams. Type a target to see the gap.");
+  page.click("copy-link");
+  assert.equal(page.copied[0], SITE + "#v=1&cur=USD&st=2027-01&q=1200000&a=100&rr=10&q4=600000&a4=100&rr4=4");
+});
+
+for (const [name, fragment] of [
+  ["a script in a team's quota", "#v=1&st=2027-01&q=900000&a=80&q2=<script>alert(1)</script>"],
+  ["a team number out of range", "#v=1&st=2027-01&q=900000&a=80&q9=5"],
+  ["a departure that is not a month", "#v=1&st=2027-01&q=900000&a=80&dp=javascript:alert(1)"],
+  ["an empty seat with markup for a count", "#v=1&st=2027-01&q=900000&a=80&es=2027-02x<b>"],
+  ["a cost that is a formula", "#v=1&st=2027-01&q=900000&a=80&c==1+1"],
+  ["a prototype key for a team", "#v=1&st=2027-01&q=900000&a=80&__proto__2=1"],
+]) {
+  test(`a link with ${name} is ignored whole, and nothing from it reaches the page`, () => {
+    const page = openPage(fragment);
+    assert.equal(page.text("verdict"), START_VERDICT);
+    assert.equal(page.get("quota").value, "");
+    assert.equal(page.get("extra-teams").children.length, 0);
+    assert.deepEqual(page.replaced, []);
+    page.made.forEach((node) => assert.ok(!/script|javascript|<b>|__proto__/.test(node.text + node.value), node.text));
+    assert.equal({}.polluted, undefined);
+  });
+}
+
+test("hostile text typed into every field of a team is never written to the page, the summary, the download or the link", () => {
+  for (const text of HOSTILE) {
+    const page = openPage();
+    typeQuick(page);
+    page.click("add-extra");
+    page.click("add-extra");
+    TEAM_KEYS.forEach((key) => page.type("extra-" + key + "-0", text));
+    TEAM_KEYS.forEach((key) => page.type("extra-" + key + "-1", text));
+    page.type("extra-quota-1", "600000");
+    page.type("extra-attainment-1", "100");
+    assert.equal(page.text("teams-note"), "2 teams are in the plan: team 1 and team 3.");
+    page.made.forEach((node) => {
+      assert.ok(!node.text.includes("bad.example") && !/onerror|javascript:|HYPERLINK|calc|__proto__/.test(node.text), node.text);
+      Object.keys(node.attributes).forEach((key) => assert.ok(!/bad\.example|onerror|javascript:|HYPERLINK|calc|__proto__/.test(node.attributes[key]), key));
+      assert.ok(node.id === undefined || /^[a-zA-Z0-9-]+$/.test(node.id), String(node.id));
+      assert.ok(!["script", "img", "iframe", "object", "embed", "style", "link"].includes(node.tagName), node.tagName);
+    });
+    page.click("copy-summary");
+    page.click("copy-link");
+    page.click("save-csv");
+    [page.copied[0], page.copied[1], page.downloads[0].text].forEach((out) => assert.doesNotMatch(out, /bad\.example|onerror|javascript:|HYPERLINK|calc|__proto__/));
+    assert.equal(page.copied[1], SITE + "#v=1&cur=USD&st=2027-01&t=13500000&q=1200000&a=100&rr=10&rp=0_25_50_75_100&q3=600000&a3=100");
+    assert.equal({}.polluted, undefined);
+  }
+});
+
+test("a team's fields take no more text than a list needs, and no field of a team is ever filled from typed text of another", () => {
+  const page = openPage();
+  page.click("add-extra");
+  TEAM_KEYS.forEach((key) => {
+    const most = page.get("extra-" + key + "-0").maxLength;
+    assert.equal(most, ["ramp", "team", "hires", "departures", "seats"].includes(key) ? 300 : 24, key);
+  });
+});
+
+test("the page and the README say how teams, cost, departures and empty seats are worked out, and what they leave out", () => {
+  const readmeText = read("README.md");
+  for (const text of [html.replace(/\s+/g, " "), readmeText]) {
+    assert.match(text, /hires needed x cost of one rep for a year \/ 12 x the months one such hire is on the team before the period ends/);
+    assert.match(text, /a rep with a known last month counts as fully ramped through that month and is gone the next/i);
+    assert.match(text, /a new rep who starts that month, at the first ramp month/);
+    assert.match(text, /the overall gap \/ what one new hire in that team adds, rounded up/);
+    assert.match(text, /Teams are numbered, not named/);
+    assert.match(text, /does not say what ratio is good/);
+    assert.doesNotMatch(text, /One quota, one attainment and one ramp stand in for every rep\. Segments/);
+  }
+  assert.ok(readmeText.includes("> " + TEAMS_VERDICT));
+  const Calc = require("../capacity.js");
+  assert.equal(Calc.MAX_TEAMS, 6);
+  assert.equal(Calc.MAX_DATED, 12);
+  assert.ok(readmeText.includes("6 teams"));
+  assert.ok(readmeText.includes("12 rows"));
+});
+
+test("the README's two team figures match a real run of the page", () => {
+  const readmeText = read("README.md");
+  const page = openPage();
+  page.click("load-example-teams");
+  ["measure-rows", "month-rows", "byteam-rows", "option-rows", "cost-rows"].forEach((id) => {
+    page.rows(id).forEach((cells) => assert.ok(readmeText.includes("| " + cells.join(" | ") + " |"), cells.join(" | ")));
+  });
+  page.get("working").children.forEach((line) => assert.ok(readmeText.includes("- " + line.textContent), line.textContent));
+  ["hire-note", "attrition-note", "cost-note"].forEach((id) => assert.ok(readmeText.includes(page.text(id)), id));
+});
+
 const readme = read("README.md");
 const TOOLS = [
   "speed-to-lead-calculator", "crm-dedupe-auditor", "rev-share-payout-calculator", "dedupe-cli", "gtm-agent-skills",
@@ -1383,11 +1719,15 @@ test("SECURITY.md names every script the page loads, and the count it gives is r
   ["index.html"].concat(scripts).forEach((name) => assert.ok(security.includes("`" + name + "`"), name));
   assert.match(security, /It is eleven small files/);
   assert.equal(scripts.length + 1, 11);
-  assert.match(security, /no longer than 2,000 characters/);
-  // The count of keys a link may hold is the one the code has.
+  // The count of keys a link may hold is the one the code has: the keys in
+  // the three tables, and the currency, the ramp and the seasonality.
   const share = read("share.js");
-  const keys = [...share.slice(share.indexOf("var NUMBERS"), share.indexOf("var NUMBER =")).matchAll(/\["([a-z]{1,3})", "/g)].map((m) => m[1]);
-  assert.equal(keys.length + 3, 20);
-  assert.match(security, /a fixed list of twenty keys/);
-  assert.equal(require("../share.js").MAX_LENGTH, 2000);
+  const keysIn = (from, to) => [...share.slice(share.indexOf(from), share.indexOf(to)).matchAll(/\["([a-z]{1,2}1?)", "/g)].map((m) => m[1]);
+  assert.equal(keysIn("var NUMBERS", "var TEAM_NUMBERS").length + 3, 24);
+  // A team after the first has the keys of its two tables, and its ramp.
+  assert.equal(keysIn("var TEAM_NUMBERS", "var TEAM_KEY").length + 1, 10);
+  assert.match(share, /var TEAM_KEY = \/\^\(\[a-z\]\{1,2\}\)\(\[2-6\]\)\$\/;/);
+  assert.match(security, /a fixed list of twenty-four keys, and ten more for each of teams 2 to 6/);
+  assert.match(security, /no longer than 10,000 characters in all/);
+  assert.equal(require("../share.js").MAX_LENGTH, 10000);
 });
