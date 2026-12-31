@@ -46,7 +46,36 @@
   MID_PERIOD.lag = 2;
   MID_PERIOD.earliestHire = month(2027, 5);
 
-  var api = { EXAMPLE: EXAMPLE, MID_PERIOD: MID_PERIOD };
+  // The same made-up plan as two teams, with a made-up cost for a rep, one
+  // dated departure and two empty seats. The first team is the example's.
+  // The second is a made-up smaller segment with its own quota, attainment
+  // and ramp. Each team has its own target, and the overall target is typed
+  // on its own.
+  var TEAMS = {};
+  Object.keys(EXAMPLE).forEach(function (key) {
+    TEAMS[key] = EXAMPLE[key];
+  });
+  TEAMS.target = 9400000;
+  TEAMS.teamTarget = 6800000;
+  TEAMS.cost = 180000;
+  TEAMS.departures = [{ month: month(2027, 5), count: 1 }];
+  TEAMS.seats = [{ month: month(2027, 2), count: 1 }];
+  TEAMS.extra = [
+    {
+      target: 2600000,
+      quota: 500000,
+      attainment: 85,
+      ramp: [0, 50, 100],
+      rampedReps: 4,
+      team: [{ month: month(2026, 12), count: 1 }],
+      hires: [{ month: month(2027, 3), count: 1 }],
+      departures: [],
+      seats: [{ month: month(2027, 3), count: 1 }],
+      cost: 130000,
+    },
+  ];
+
+  var api = { EXAMPLE: EXAMPLE, MID_PERIOD: MID_PERIOD, TEAMS: TEAMS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SalesCapacitySample = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

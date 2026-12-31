@@ -143,6 +143,16 @@
               </p>
               <p class="error" id="lag-error" hidden></p>
             </div>
+            <div class="field">
+              <label for="cost">Fully loaded cost of one rep, for a year, optional</label>
+              <input id="cost" type="text" inputmode="decimal" maxlength="24" autocomplete="off" spellcheck="false" aria-describedby="cost-help cost-error" />
+              <p class="help" id="cost-help">
+                Pay, benefits, tools and whatever else you count, as one number of your own. With
+                it, the page shows what the hires needed cost in the period beside the bookings
+                they add in it. Blank means no cost is shown.
+              </p>
+              <p class="error" id="cost-error" hidden></p>
+            </div>
           </div>
 
           <h3 id="team-title">3. The team today</h3>
@@ -179,7 +189,29 @@
               </p>
               <p class="error" id="backfill-error" hidden></p>
             </div>
+            <div class="field">
+              <label for="departures">Known departures, by last month on the team, optional</label>
+              <input id="departures" type="text" maxlength="300" autocomplete="off" spellcheck="false" aria-describedby="departures-help departures-error" />
+              <p class="help" id="departures-help">
+                Reps you already know are leaving, such as 2027-05, or 2027-05 x 2 for two, with
+                commas between. Each works through the month named and is gone the next, and
+                comes out of the fully ramped reps. These sit alongside the attrition percent,
+                which stays spread evenly over everyone else. Up to 12.
+              </p>
+              <p class="error" id="departures-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="seats">Seats empty now, by the month each is filled, optional</label>
+              <input id="seats" type="text" maxlength="300" autocomplete="off" spellcheck="false" aria-describedby="seats-help seats-error" />
+              <p class="help" id="seats-help">
+                Seats that are already empty in the first month planned, by the month a new rep
+                starts in each, such as 2027-02, or 2027-02 x 2 for two. Each new rep starts at
+                the first ramp month. Up to 12.
+              </p>
+              <p class="error" id="seats-error" hidden></p>
+            </div>
           </div>
+          <p class="help" id="attrition-note" role="status"></p>
 
           <h3 id="hires-title">4. Hiring</h3>
           <p class="help" id="hires-help">Hires already planned, by the month each starts. Up to 30 rows.</p>
@@ -217,10 +249,39 @@
               <p class="error" id="whatIfAttrition-error" hidden></p>
             </div>
           </div>
+
+          <h3 id="teams-title">6. More teams or segments (optional)</h3>
+          <p class="help" id="teams-help">
+            Everything above is team 1. Add up to five more teams or segments, each with its own
+            quota, attainment, ramp, reps, planned hires, departures, empty seats and cost. The
+            period, attrition percent, time to backfill, seasonality, non-selling time and sales
+            cycle lag above are shared by every team. In a team, reps still ramping, planned
+            hires, departures and empty seats are each a list of months with a count, such as
+            2027-03 x 2, Jun 2027. A month with no count is one. A team counts once it has a
+            quota and an attainment.
+          </p>
+          <div class="grid">
+            <div class="field">
+              <label for="teamTarget">Target for team 1, optional</label>
+              <input id="teamTarget" type="text" inputmode="decimal" maxlength="24" autocomplete="off" spellcheck="false" aria-describedby="teamTarget-help teamTarget-error" />
+              <p class="help" id="teamTarget-help">
+                Used only when there is more than one team. The bookings target in section 1 stays
+                the overall target, and it is not worked out from the team targets.
+              </p>
+              <p class="error" id="teamTarget-error" hidden></p>
+            </div>
+          </div>
+          <div id="extra-teams" class="teams" role="group" aria-labelledby="teams-title"></div>
+          <p class="error" id="extra-error" hidden></p>
+          <div class="actions">
+            <button type="button" id="add-extra" class="button">Add a team</button>
+          </div>
+          <p class="help" id="teams-note" role="status"></p>
         </form>
         <div class="actions">
           <button type="button" id="load-example" class="button">Load an example</button>
           <button type="button" id="load-example-mid" class="button">Load a mid-period example</button>
+          <button type="button" id="load-example-teams" class="button">Load a two team example</button>
           <button type="button" id="clear" class="button">Clear</button>
           <span id="start-status" class="help" role="status"></span>
         </div>
@@ -277,6 +338,7 @@
           <h3 id="months-title">Capacity by month</h3>
           <p class="help" id="month-note"></p>
           <p class="help" id="outside-note"></p>
+          <p class="help" id="dated-note"></p>
           <div class="table-wrap" tabindex="0" role="region" aria-labelledby="months-title">
             <table id="month-table" class="wide" aria-labelledby="months-title">
               <thead>
@@ -293,7 +355,21 @@
             </table>
           </div>
 
+          <div id="teams-results" hidden>
+            <h3 id="teams-results-title">Capacity by team</h3>
+            <p class="body" id="byteam-note"></p>
+            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="teams-results-title">
+              <table id="byteam-table" class="figures cases" aria-labelledby="teams-results-title">
+                <thead>
+                  <tr id="byteam-head"></tr>
+                </thead>
+                <tbody id="byteam-rows"></tbody>
+              </table>
+            </div>
+          </div>
+
           <h3 id="measure-title">The plan in figures</h3>
+          <p class="help" id="attrition-use"></p>
           <div class="table-wrap">
             <table id="measure-table" class="figures" aria-labelledby="measure-title">
               <thead>
@@ -337,6 +413,32 @@
             </div>
           </div>
 
+          <div id="option-wrap" hidden>
+            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="hire-title">
+              <table id="option-table" class="figures cases" aria-labelledby="hire-title">
+                <thead>
+                  <tr id="option-head"></tr>
+                </thead>
+                <tbody id="option-rows"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="cost-results" hidden>
+            <h3 id="cost-title">Cost of the hires needed</h3>
+            <p class="body" id="cost-note"></p>
+            <div id="cost-wrap" hidden>
+              <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cost-title">
+                <table id="cost-table" class="figures cases" aria-labelledby="cost-title">
+                  <thead>
+                    <tr id="cost-head"></tr>
+                  </thead>
+                  <tbody id="cost-rows"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
           <div id="whatif-results" hidden>
             <h3 id="whatif-results-title">What if attainment or attrition is different</h3>
             <p class="body" id="whatif-note"></p>
@@ -375,6 +477,11 @@
           <li><strong>Latest start for each hire</strong>: rounding up leaves some room. Working backwards from the end of the period, the last hire takes the latest start month that room allows, then the one before it, and the rest start in the first month given.</li>
           <li><strong>Too late</strong>: a start month is flagged when a hire who starts then adds nothing before the period ends. A lag makes that earlier, by the length of the lag.</li>
           <li><strong>What-if</strong>: the whole plan worked out again with one number changed, attainment or attrition. Both are your own assumptions.</li>
+          <li><strong>Dated departures</strong>: a rep with a known last month counts as fully ramped through that month and is gone the next. These reps come out of the fully ramped reps and are kept apart from the evenly spread attrition, which runs on everyone else. Each seat is refilled by the same time to backfill. The page says which attrition is in use: none, evenly spread, dated departures only, or both.</li>
+          <li><strong>Empty seats</strong>: a seat that is empty in the first month planned and filled in a month you name = a new rep who starts that month, at the first ramp month.</li>
+          <li><strong>Cost of the hires needed</strong> = hires needed x cost of one rep for a year / 12 x the months one such hire is on the team before the period ends, after attrition and backfill. It is shown beside the bookings those hires add in the period, with bookings added / cost as a plain ratio.</li>
+          <li><strong>Teams</strong>: each team is worked out on its own with the formulas above and its own quota, attainment, ramp, reps, hires, departures, empty seats and cost. A team's gap = the team's target - the team's expected bookings. Overall expected bookings = the sum of the teams, plus booked so far if there is a planning month. The overall gap = the overall target - overall expected bookings.</li>
+          <li><strong>Hires for the overall gap, with teams</strong>: for each team, the overall gap / what one new hire in that team adds, rounded up, as if every hire went into that one team.</li>
         </ul>
       </section>
 
@@ -384,8 +491,11 @@
           <li>It is arithmetic on your own numbers. It predicts nothing. If attainment, ramp or attrition turn out differently, so does the answer.</li>
           <li>There are no benchmarks in it. Every rate is one you type. The ramp that starts in its field and the example's numbers are made up.</li>
           <li>Reps are counted in fractions. 1.5 reps leaving means that much expected loss, not a person and a half. Hires needed are rounded up to whole people.</li>
-          <li>One quota, one attainment and one ramp stand in for every rep. Segments, territories and tenure differ in real teams.</li>
-          <li>Attrition is spread evenly over the year and over every group. Real departures come one at a time and often in clusters.</li>
+          <li>Within a team, one quota, one attainment and one ramp stand in for every rep. Up to six teams can each have their own. Attrition, backfill, seasonality, non-selling time and the lag are shared by every team.</li>
+          <li>Teams are numbered, not named. With teams, hires for the overall gap are worked out for one team at a time. A mix of hires across teams is not worked out, and neither are the start months one by one or the latest start for each hire.</li>
+          <li>Booked so far is one total for all teams. With a planning month, a team's own figures and its gap count only the months from the planning month on.</li>
+          <li>The attrition percent is spread evenly over the year and over every group. Dated departures are the ones you already know about, at most 12 rows a team, and each is taken from the fully ramped reps. A known departure of a rep who is still ramping is not modelled.</li>
+          <li>Cost is one number for a rep for a year, spread evenly over twelve months. One-time hiring costs and pay that changes with bookings are not modelled. The cost is for the hires all starting in the month the answer names. The ratio is a division, and the page does not say what ratio is good.</li>
           <li>The sales cycle lag is one whole number of months for every rep and every deal. Real deals close over a spread of times.</li>
           <li>With a lag, the months before the plan starts use the team you typed, taken back in time. Reps who left before then are not known, so their bookings are not counted.</li>
           <li>Booked so far is one total for the months before the planning month. Those months are not worked out and not split by month. Anything closed in the planning month itself belongs to the plan, not to the total.</li>

@@ -162,6 +162,28 @@ h3 {
   margin-bottom: 0.6rem;
 }
 
+/* One box for each team after the first. */
+.teams {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.team {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.team h4 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.team .actions {
+  margin-top: 0.75rem;
+}
+
 /* Two fields side by side where there is room, one where there is not. */
 .grid {
   display: grid;
@@ -364,6 +386,16 @@ thead th {
 .figures th,
 .figures td {
   overflow-wrap: break-word;
+}
+
+/* A table with a row for each team or each case keeps the row's name
+   readable and scrolls inside its own box when it has to. */
+.cases tbody th {
+  min-width: 7rem;
+}
+
+.cases td {
+  white-space: nowrap;
 }
 
 /* One bar for each month and one for the target. Each bar's length is an SVG
