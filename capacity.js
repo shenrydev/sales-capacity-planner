@@ -31,6 +31,20 @@
 //                 runs from the planning month to the end of the period.
 //   hires needed  gap / the bookings one new hire adds by the end of the
 //                 period, rounded up.
+//   departures    a dated departure takes that many fully ramped reps off
+//                 the team after the month named. They are kept apart from
+//                 the evenly spread attrition, which runs on the rest. The
+//                 seat is backfilled by the same rule as any other.
+//   empty seats   a seat that is empty when the plan starts and is filled in
+//                 a month named is a new rep who starts that month, at the
+//                 first ramp month.
+//   cost          the cost of the hires needed = hires x cost for a year / 12
+//                 x the months one such hire is on the team in the period.
+//   teams         up to six teams, each with its own quota, attainment,
+//                 ramp, reps, hires, departures, empty seats and cost. The
+//                 period, attrition, backfill, seasonality, non-selling time
+//                 and the lag are shared. The months of the teams are added
+//                 up and compared with the one overall target.
 (function (root) {
   "use strict";
 
@@ -42,6 +56,10 @@
   var MAX_ATTAINMENT = 1000;
   var MAX_BACKFILL = 36;
   var MAX_LAG = 36;
+  var MAX_TEAMS = 6;
+  // The most rows in a list of departures or empty seats, and in each list
+  // of a team after the first.
+  var MAX_DATED = 12;
   var MAX_WEIGHT = 1000000;
   var MIN_MONTH = 1990 * 12;
   var MAX_MONTH = 2100 * 12 + 11;
@@ -67,10 +85,10 @@
 
   // Rows of { month, count }. A row with no month, no count or a count of
   // zero is left out.
-  function cleanRows(rows) {
+  function cleanRows(rows, most) {
     var kept = [];
     if (!Array.isArray(rows)) return kept;
-    rows.slice(0, MAX_ROWS).forEach(function (row) {
+    rows.slice(0, most === undefined ? MAX_ROWS : most).forEach(function (row) {
       if (!row) return;
       var month = monthOrNull(row.month);
       var count = num(row.count, MAX_REPS);
@@ -105,6 +123,38 @@
     return sum > 0 ? list.slice() : null;
   }
 
+  // The teams after the first, each in its own place: the first item is team
+  // 2 and the fifth is team 6. A team counts once it has a quota and an
+  // attainment. A team with something typed but not both is left out, and
+  // `ready` says so. A team with no ramp of its own uses the first team's.
+  function cleanExtra(list) {
+    var kept = [];
+    if (!Array.isArray(list)) return kept;
+    list.slice(0, MAX_TEAMS - 1).forEach(function (item, index) {
+      var source = item || {};
+      var ramp = Array.isArray(source.ramp) && source.ramp.length > 0 ? cleanRamp(source.ramp) : [];
+      var team = {
+        number: index + 2,
+        target: num(source.target, MAX_MONEY),
+        quota: num(source.quota, MAX_MONEY),
+        attainment: num(source.attainment, MAX_ATTAINMENT),
+        ramp: ramp.length > 0 ? ramp : null,
+        rampedReps: num(source.rampedReps, MAX_REPS),
+        team: cleanRows(source.team, MAX_DATED),
+        hires: cleanRows(source.hires, MAX_DATED),
+        departures: cleanRows(source.departures, MAX_DATED),
+        seats: cleanRows(source.seats, MAX_DATED),
+        cost: num(source.cost, MAX_MONEY),
+      };
+      team.ready = team.quota !== null && team.attainment !== null;
+      team.typed =
+        team.ready || team.target !== null || team.quota !== null || team.attainment !== null || team.ramp !== null || team.rampedReps !== null || team.cost !== null ||
+        team.team.length + team.hires.length + team.departures.length + team.seats.length > 0;
+      if (team.typed) kept.push(team);
+    });
+    return kept;
+  }
+
   function clean(raw) {
     var source = raw || {};
     var months = whole(source.months, 1, MAX_MONTHS);
@@ -128,6 +178,11 @@
       booked: num(source.booked, MAX_MONEY),
       planMonth: monthOrNull(source.planMonth),
       lag: whole(source.lag, 0, MAX_LAG),
+      cost: num(source.cost, MAX_MONEY),
+      departures: cleanRows(source.departures, MAX_DATED),
+      seats: cleanRows(source.seats, MAX_DATED),
+      teamTarget: num(source.teamTarget, MAX_MONEY),
+      extra: cleanExtra(source.extra),
     };
   }
 
@@ -181,7 +236,9 @@
   //   rate      the share of a group that leaves each month
   //   backfill  months a seat stays empty, or null when leavers are not replaced
   //   groups    [{ start, size, ramped }], start counted from the first month
-  //             of the period and below zero for a rep already on the team
+  //             of the period and below zero for a rep already on the team.
+  //             A group with `until` is a dated departure: ramped reps who
+  //             are all there through that month and all gone the next.
   // Returns the reps on the team, the ramped-equivalent reps, the leavers and
   // the backfill starts for each month.
   function walk(length, ramp, rate, backfill, groups) {
@@ -207,8 +264,22 @@
       }
     }
 
+    // Reps with a known last month. Evenly spread attrition does not touch
+    // them. Their seats are backfilled by the same rule as any other.
+    function dated(size, until) {
+      for (var i = 0; i <= until; i++) {
+        reps[i] += size;
+        ramped[i] += size;
+      }
+      leavers[until] += size;
+      var seat = until + 1 + (backfill === null ? length : backfill);
+      if (seat < length) refills[seat] += size;
+    }
+
     groups.forEach(function (group) {
-      if (group.start < length && group.size > 0) add(group.start, group.size, group.ramped === true);
+      if (!(group.start < length && group.size > 0)) return;
+      if (typeof group.until === "number") dated(group.size, Math.min(group.until, length - 1));
+      else add(group.start, group.size, group.ramped === true);
     });
     // A backfill is a new group that starts later than the leaver it
     // replaces, so one pass from the first month to the last covers them all.
@@ -238,13 +309,79 @@
     return { base: base, factors: factors, units: units };
   }
 
-  function groupsOf(c, start) {
+  // The dated departures and the empty seats, as the plan uses them.
+  //   A departure before the first month planned has already happened, and
+  //   one after the period changes nothing in it: both are left out.
+  //   Departures come out of the fully ramped reps, earliest first, and stop
+  //   when there are none left. `capped` is the reps that could not be taken.
+  //   A seat filled before the first month planned is not empty, and one
+  //   filled after the period stays empty all through it: both are left out.
+  function known(c, first, length) {
+    var info = { departures: [], gone: 0, capped: 0, early: 0, late: 0, seats: [], filled: 0, seatsEarly: 0, seatsLate: 0, stillEmpty: 0 };
+    var pool = c.rampedReps === null ? 0 : c.rampedReps;
+    c.departures
+      .map(function (row, index) {
+        return { offset: row.month - first, count: row.count, index: index };
+      })
+      .sort(function (a, b) {
+        return a.offset - b.offset || a.index - b.index;
+      })
+      .forEach(function (row) {
+        if (row.offset < 0) info.early += 1;
+        else if (row.offset >= length) info.late += 1;
+        else {
+          var take = Math.min(row.count, pool - info.gone);
+          if (take < row.count) info.capped += row.count - Math.max(0, take);
+          if (take > 0) {
+            info.departures.push({ offset: row.offset, count: take });
+            info.gone += take;
+          }
+        }
+      });
+    c.seats.forEach(function (row) {
+      var offset = row.month - first;
+      if (offset < 0) info.seatsEarly += 1;
+      else if (offset >= length) {
+        info.seatsLate += 1;
+        info.stillEmpty += row.count;
+      } else {
+        info.seats.push({ offset: offset, count: row.count });
+        info.filled += row.count;
+      }
+    });
+    return info;
+  }
+
+  function groupsOf(c, start, info) {
     var groups = [];
-    if (c.rampedReps !== null && c.rampedReps > 0) groups.push({ start: 0, size: c.rampedReps, ramped: true });
+    // With no dated departure this is the count as typed, to the last digit.
+    var pool = (c.rampedReps === null ? 0 : c.rampedReps) - info.gone;
+    if (pool > 0) groups.push({ start: 0, size: pool, ramped: true });
     c.team.concat(c.hires).forEach(function (row) {
       groups.push({ start: row.month - start, size: row.count, ramped: false });
     });
+    info.departures.forEach(function (row) {
+      groups.push({ start: 0, size: row.count, ramped: true, until: row.offset });
+    });
+    info.seats.forEach(function (row) {
+      groups.push({ start: row.offset, size: row.count, ramped: false });
+    });
     return groups;
+  }
+
+  // The cost of the hires a plan names, beside the bookings they add.
+  //   cost   the fully loaded cost of one rep for a year, or null
+  //   plan   from hirePlan()
+  //   heads  the months one hire is on the team in the period, by start
+  //          month, after attrition and backfill
+  // The hires are costed as the short answer puts them: all starting in the
+  // one month it names.
+  function costOf(cost, plan, heads) {
+    if (cost === null || !plan || plan.tooLate || plan.needed === null) return null;
+    var months = heads[plan.best];
+    var spend = plan.needed * (cost / 12) * months;
+    var added = plan.needed * plan.value;
+    return { perYear: cost, hires: plan.needed, start: plan.best, months: months, spend: spend, added: added, ratio: spend > TINY ? added / spend : null };
   }
 
   // The ramped-equivalent reps in each of the `lag` months before the month
@@ -340,12 +477,15 @@
   // One run of the plan with a given attainment and attrition.
   //   view  from planView(): the first month worked out, how many months,
   //         what is already booked, and the sales cycle lag
-  function evaluate(c, view, attainment, attrition) {
+  //   every true when what a new hire adds is wanted even if this plan is
+  //         not short on its own, as it is for one team of several
+  function evaluate(c, view, attainment, attrition, every) {
     var length = view.length;
     var lag = view.lag;
     var unit = unitBookings(c, attainment, view.first, length + lag);
     var rate = (attrition === null ? 0 : attrition) / 1200;
-    var path = walk(length, c.ramp, rate, c.backfill, groupsOf(c, view.first));
+    var info = known(c, view.first, length);
+    var path = walk(length, c.ramp, rate, c.backfill, groupsOf(c, view.first, info));
     var earlier = before(c, view.first, lag);
     var months = [];
     var total = view.booked;
@@ -391,20 +531,128 @@
       gap: hasTarget ? (short ? difference : 0) : null,
       surplus: hasTarget ? (short ? 0 : Math.max(0, -difference)) : null,
       hire: null,
+      cost: null,
+      known: info,
+      values: null,
+      heads: null,
     };
-    if (short) {
+    if (short || every) {
       var values = [];
+      var heads = [];
       for (var s = 0; s < length; s++) {
         var alone = walk(length, c.ramp, rate, c.backfill, [{ start: s, size: 1, ramped: false }]);
         var value = 0;
+        var paid = 0;
         // Only the bookings that land inside the period count.
         for (var j = 0; j + lag < length; j++) value += alone.ramped[j] * unit.units[j + lag];
+        // The hire is paid for every month on the team, lag or no lag.
+        for (var k = 0; k < length; k++) paid += alone.reps[k];
         values.push(value);
+        heads.push(paid);
       }
-      var earliest = c.earliestHire === null ? 0 : Math.max(0, c.earliestHire - view.first);
-      result.hire = hirePlan(difference, values, earliest);
+      result.values = values;
+      result.heads = heads;
+    }
+    if (short) {
+      result.hire = hirePlan(difference, result.values, earliestOf(c, view));
+      result.cost = costOf(c.cost, result.hire, result.heads);
     }
     return result;
+  }
+
+  function earliestOf(c, view) {
+    return c.earliestHire === null ? 0 : Math.max(0, c.earliestHire - view.first);
+  }
+
+  // A copy of the cleaned inputs with one team's own numbers in place.
+  function teamInputs(c, team) {
+    var copy = {};
+    Object.keys(c).forEach(function (key) {
+      copy[key] = c[key];
+    });
+    if (team === null) {
+      copy.target = c.teamTarget;
+      return copy;
+    }
+    ["target", "quota", "attainment", "rampedReps", "team", "hires", "departures", "seats", "cost"].forEach(function (key) {
+      copy[key] = team[key];
+    });
+    copy.ramp = team.ramp === null ? c.ramp : team.ramp;
+    return copy;
+  }
+
+  // The teams of a plan: the first, then each later team that has a quota
+  // and an attainment. One team means the plan is the plan it always was.
+  function teamsOf(c) {
+    var list = [{ number: 1, inputs: c }];
+    c.extra.forEach(function (team) {
+      if (team.ready) list.push({ number: team.number, inputs: teamInputs(c, team) });
+    });
+    if (list.length > 1) list[0].inputs = teamInputs(c, null);
+    return list;
+  }
+
+  // One run of a plan with more than one team. Each team is worked out on
+  // its own, against its own target if it has one. Then the months are
+  // added up and compared with the one overall target.
+  //   attainment  null for each team's own, or one number for every team
+  function combine(c, view, list, attainment, attrition) {
+    var length = view.length;
+    var own = { state: view.state, noMonth: view.noMonth, first: view.first, skipped: view.skipped, length: length, booked: 0, lag: view.lag };
+    var runs = list.map(function (team) {
+      return evaluate(team.inputs, own, attainment === null ? team.inputs.attainment : attainment, attrition, true);
+    });
+    var months = [];
+    var total = view.booked;
+    var planned = 0;
+    for (var i = 0; i < length; i++) {
+      var month = { offset: i, month: view.first + i, reps: 0, ramped: 0, leavers: 0, refills: 0, bookings: 0 };
+      for (var t = 0; t < runs.length; t++) {
+        var part = runs[t].months[i];
+        month.reps += part.reps;
+        month.ramped += part.ramped;
+        month.leavers += part.leavers;
+        month.refills += part.refills;
+        month.bookings += part.bookings;
+      }
+      total += month.bookings;
+      planned += month.bookings;
+      month.cumulative = total;
+      month.left = c.target === null ? null : Math.max(0, c.target - total);
+      months.push(month);
+    }
+    var after = 0;
+    runs.forEach(function (run) {
+      after += run.after;
+    });
+    var hasTarget = c.target !== null && c.target > 0;
+    var difference = hasTarget ? c.target - total : null;
+    var short = hasTarget && difference >= HALF_UNIT;
+    var earliest = earliestOf(c, view);
+    return {
+      months: months,
+      total: total,
+      planned: planned,
+      after: after,
+      unit: null,
+      hasTarget: hasTarget,
+      short: short,
+      gap: hasTarget ? (short ? difference : 0) : null,
+      surplus: hasTarget ? (short ? 0 : Math.max(0, -difference)) : null,
+      hire: null,
+      cost: null,
+      known: null,
+      teams: list.map(function (team, at) {
+        return { number: team.number, inputs: team.inputs, run: runs[at] };
+      }),
+      // What it takes to close the overall gap with hires in one team alone.
+      options: short
+        ? list.map(function (team, at) {
+            var plan = hirePlan(difference, runs[at].values, earliest);
+            return { number: team.number, plan: plan, cost: costOf(team.inputs.cost, plan, runs[at].heads) };
+          })
+        : [],
+    };
   }
 
   // The few figures a what-if is compared on.
@@ -419,13 +667,55 @@
       exact: run.hire ? run.hire.exact : run.hasTarget ? 0 : null,
       best: run.hire ? run.hire.best : null,
       tooLate: run.hire ? run.hire.tooLate : false,
+      options: (run.options || []).map(function (option) {
+        return { number: option.number, needed: option.plan.needed, exact: option.plan.exact, tooLate: option.plan.tooLate };
+      }),
     };
+  }
+
+  // The figures of one team of several, as the report reads them.
+  function teamFigures(team, length) {
+    var run = team.run;
+    var ramped = 0;
+    run.months.forEach(function (month) {
+      ramped += month.ramped;
+    });
+    return {
+      number: team.number,
+      inputs: team.inputs,
+      months: run.months,
+      total: run.total,
+      after: run.after,
+      repMonth: run.unit.base,
+      startReps: run.months[0].reps,
+      endReps: run.months[length - 1].reps,
+      averageRamped: ramped / length,
+      hasTarget: run.hasTarget,
+      short: run.short,
+      gap: run.gap,
+      surplus: run.surplus,
+      hire: run.hire,
+      cost: run.cost,
+      known: run.known,
+    };
+  }
+
+  // Which attrition a plan uses: "none", "even" for the evenly spread
+  // percent, "dated" for dated departures, or "both".
+  function attritionUse(c, infos) {
+    var even = c.attrition !== null && c.attrition > 0;
+    var dated = infos.some(function (info) {
+      return info.departures.length > 0;
+    });
+    return even ? (dated ? "both" : "even") : dated ? "dated" : "none";
   }
 
   // inputs: { startMonth, months, target, quota, attainment, ramp, rampedReps,
   //           team, hires, attrition, backfill, season, nonSelling,
   //           earliestHire, whatIfAttainment, whatIfAttrition, booked,
-  //           planMonth, lag }
+  //           planMonth, lag, cost, departures, seats, teamTarget, extra }
+  // `extra` is the list of teams after the first, each { target, quota,
+  // attainment, ramp, rampedReps, team, hires, departures, seats, cost }.
   // Anything missing, negative, not a number or over its cap counts as blank.
   function calculate(raw) {
     var c = clean(raw);
@@ -438,10 +728,50 @@
 
     var view = planView(c);
     var length = view.length;
-    var run = evaluate(c, view, c.attainment, c.attrition);
+    var list = teamsOf(c);
+    var many = list.length > 1;
+    var again = function (attainment, attrition) {
+      return many ? combine(c, view, list, attainment, attrition) : evaluate(c, view, attainment === null ? c.attainment : attainment, attrition);
+    };
+    var run = again(null, c.attrition);
     Object.keys(run).forEach(function (key) {
-      result[key] = run[key];
+      if (key !== "values" && key !== "heads" && key !== "teams") result[key] = run[key];
     });
+    // With one team these are null and empty, and the plan is the plan it
+    // always was.
+    result.teams = many
+      ? run.teams.map(function (team) {
+          return teamFigures(team, length);
+        })
+      : null;
+    result.options = many ? run.options : [];
+    var infos = many
+      ? run.teams.map(function (team) {
+          return team.run.known;
+        })
+      : [run.known];
+    result.attritionUse = attritionUse(c, infos);
+    var sum = function (key) {
+      var all = 0;
+      infos.forEach(function (info) {
+        all += info[key];
+      });
+      return all;
+    };
+    result.dated = {
+      gone: sum("gone"), capped: sum("capped"), early: sum("early"), late: sum("late"),
+      filled: sum("filled"), seatsEarly: sum("seatsEarly"), seatsLate: sum("seatsLate"), stillEmpty: sum("stillEmpty"),
+    };
+    // Later teams with something typed but no quota or no attainment, and a
+    // target for the first team with no second team to compare it with.
+    result.waiting = c.extra
+      .filter(function (team) {
+        return !team.ready;
+      })
+      .map(function (team) {
+        return team.number;
+      });
+    result.teamTargetUnused = !many && c.teamTarget !== null;
     result.endMonth = c.startMonth + c.months - 1;
     // The first month worked out: the first month of the period, or the
     // planning month when there is one inside the period.
@@ -449,7 +779,7 @@
     result.length = length;
     result.planning = { state: view.state, noMonth: view.noMonth, skipped: view.skipped, booked: view.booked };
     result.lag = view.lag;
-    result.repMonth = run.unit.base;
+    result.repMonth = many ? null : run.unit.base;
     result.startReps = run.months[0].reps;
     result.endReps = run.months[length - 1].reps;
     var leavers = 0;
@@ -468,12 +798,17 @@
     var after = function (row) {
       return row.month > result.endMonth;
     };
-    result.outside = { team: c.team.filter(after).length, hires: c.hires.filter(after).length };
+    var outside = { team: 0, hires: 0 };
+    list.forEach(function (team) {
+      outside.team += team.inputs.team.filter(after).length;
+      outside.hires += team.inputs.hires.filter(after).length;
+    });
+    result.outside = outside;
     result.earliestOutside = c.earliestHire !== null && c.earliestHire > result.endMonth;
 
     result.whatIf = {
-      attainment: c.whatIfAttainment === null ? null : brief(evaluate(c, view, c.whatIfAttainment, c.attrition)),
-      attrition: c.whatIfAttrition === null ? null : brief(evaluate(c, view, c.attainment, c.whatIfAttrition)),
+      attainment: c.whatIfAttainment === null ? null : brief(again(c.whatIfAttainment, c.attrition)),
+      attrition: c.whatIfAttrition === null ? null : brief(again(null, c.whatIfAttrition)),
     };
     result.asTyped = brief(run);
     return result;
@@ -488,6 +823,8 @@
     MAX_ATTAINMENT: MAX_ATTAINMENT,
     MAX_BACKFILL: MAX_BACKFILL,
     MAX_LAG: MAX_LAG,
+    MAX_TEAMS: MAX_TEAMS,
+    MAX_DATED: MAX_DATED,
     MAX_WEIGHT: MAX_WEIGHT,
     MIN_MONTH: MIN_MONTH,
     MAX_MONTH: MAX_MONTH,
