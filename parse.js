@@ -75,7 +75,37 @@
     return { values: values, bad: false };
   }
 
-  var api = { MIN_YEAR: MIN_YEAR, MAX_YEAR: MAX_YEAR, number: number, month: month, monthIndex: monthIndex, list: list };
+  // A list of months with a count for each, split by commas, semicolons or
+  // line breaks, such as "2027-03 x 2, Jun 2027". An item with no count is
+  // one. Returns { rows, bad }, each row a { month, count }. A blank is an
+  // empty list. `bad` is true when any item cannot be read, a count is not
+  // above zero or over `maxCount`, or there are more than `maxItems`, and
+  // then the rows are empty.
+  function rows(text, maxItems, maxCount) {
+    var empty = { rows: [], bad: false };
+    var refused = { rows: [], bad: true };
+    if (typeof text !== "string") return empty;
+    var value = text.trim();
+    if (value === "") return empty;
+    if (value.length > MAX_LIST_TEXT) return refused;
+    var items = value.split(/[,;\n]+/).map(function (item) {
+      return item.trim();
+    }).filter(function (item) {
+      return item !== "";
+    });
+    if (items.length > maxItems) return refused;
+    var found = [];
+    for (var i = 0; i < items.length; i++) {
+      var parts = items[i].match(/^(.*?)(?:\s*[xX*]\s*(\d{1,9}(?:\.\d{1,4})?))?$/);
+      var at = month(parts[1]);
+      var count = parts[2] === undefined ? 1 : Number(parts[2]);
+      if (at === null || isNaN(at) || !(count > 0) || count > maxCount) return refused;
+      found.push({ month: at, count: count });
+    }
+    return { rows: found, bad: false };
+  }
+
+  var api = { MIN_YEAR: MIN_YEAR, MAX_YEAR: MAX_YEAR, number: number, month: month, monthIndex: monthIndex, list: list, rows: rows };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SalesCapacityParse = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

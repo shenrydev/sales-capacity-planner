@@ -14,7 +14,15 @@
 //   wa   what-if attainment percent   wt  what-if annual attrition percent
 //   bk   bookings closed so far       pm  the month the plan is made in
 //   lg   sales cycle lag in months
-// The last three were added later. A link without them opens as it always did.
+//   c    cost of one rep for a year   dp  dated departures, as 2027-03x1_2027-06x2
+//   es   empty seats by the month each is filled, same shape
+//   t1   the first team's own target, used when there is more than one team
+// A team after the first has its own keys, each ending in the team's number
+// from 2 to 6: t2 its target, q2 its quota, a2 its attainment, rr2 its fully
+// ramped reps, c2 its cost, rp2 its ramp, tm2 its reps still ramping, hi2 its
+// planned hires, dp2 its dated departures and es2 its empty seats.
+// Everything from bk on was added later. A link without those keys opens as
+// it always did.
 // Every number is plain digits with at most four decimal places, and every
 // month is a year and a month. Anything that is not exactly that is ignored
 // whole.
@@ -23,9 +31,13 @@
 
   var VERSION = "v=1";
   // A fragment longer than this is not even looked at.
-  var MAX_LENGTH = 2000;
+  var MAX_LENGTH = 10000;
   var CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD"];
   var MAX_ROWS = 30;
+  // The most rows in a list of departures or empty seats, and in each list
+  // of a team after the first.
+  var MAX_DATED = 12;
+  var MAX_TEAMS = 6;
   var MAX_RAMP = 36;
   var MAX_REPS = 100000;
   var MAX_WEIGHT = 1000000;
@@ -44,16 +56,36 @@
     ["wt", "whatIfAttrition", 100, null],
     ["bk", "booked", 1e12, null],
     ["lg", "lag", 36, 0],
+    ["c", "cost", 1e12, null],
+    ["t1", "teamTarget", 1e12, null],
   ];
   var MONTHS = [
     ["st", "startMonth"],
     ["eh", "earliestHire"],
     ["pm", "planMonth"],
   ];
+  // The key, the name and the most rows.
   var ROWS = [
-    ["tm", "team"],
-    ["hi", "hires"],
+    ["tm", "team", MAX_ROWS],
+    ["hi", "hires", MAX_ROWS],
+    ["dp", "departures", MAX_DATED],
+    ["es", "seats", MAX_DATED],
   ];
+  // The keys of a team after the first, before the team's number.
+  var TEAM_NUMBERS = [
+    ["t", "target", 1e12, null],
+    ["q", "quota", 1e12, null],
+    ["a", "attainment", 1000, null],
+    ["rr", "rampedReps", MAX_REPS, null],
+    ["c", "cost", 1e12, null],
+  ];
+  var TEAM_ROWS = [
+    ["tm", "team", MAX_DATED],
+    ["hi", "hires", MAX_DATED],
+    ["dp", "departures", MAX_DATED],
+    ["es", "seats", MAX_DATED],
+  ];
+  var TEAM_KEY = /^([a-z]{1,2})([2-6])$/;
   var NUMBER = /^\d{1,13}(\.\d{1,4})?$/;
   var MONTH = /^(\d{4})-(\d{2})$/;
 
@@ -118,10 +150,10 @@
 
   // Rows of a month and a count. A row that cannot be written is left out,
   // and so is one whose count rounds to zero, which the reader would refuse.
-  function rowsText(rows) {
+  function rowsText(rows, most) {
     if (!Array.isArray(rows)) return "";
     var parts = [];
-    rows.slice(0, MAX_ROWS).forEach(function (row) {
+    rows.slice(0, most).forEach(function (row) {
       if (!row) return;
       var month = monthText(row.month);
       var count = numberText(row.count, MAX_REPS, null);
@@ -130,9 +162,9 @@
     return parts.join("_");
   }
 
-  function readRows(text) {
+  function readRows(text, most) {
     var parts = text.split("_");
-    if (parts.length > MAX_ROWS) return null;
+    if (parts.length > most) return null;
     var rows = [];
     for (var i = 0; i < parts.length; i++) {
       var at = parts[i].indexOf("x");
@@ -148,7 +180,8 @@
   // values: { currency, startMonth, months, target, quota, attainment, ramp,
   //           rampedReps, team, hires, attrition, backfill, season,
   //           nonSelling, earliestHire, whatIfAttainment, whatIfAttrition,
-  //           booked, planMonth, lag }
+  //           booked, planMonth, lag, cost, departures, seats, teamTarget,
+  //           extra }
   // A value that is missing or not valid is left out of the link.
   function encode(values) {
     var source = values || {};
@@ -166,7 +199,19 @@
     add("rp", listText(source.ramp, 100, MAX_RAMP, 0));
     add("se", listText(source.season, MAX_WEIGHT, 12, 12));
     ROWS.forEach(function (entry) {
-      add(entry[0], rowsText(source[entry[1]]));
+      add(entry[0], rowsText(source[entry[1]], entry[2]));
+    });
+    // The teams after the first. The first item of the list is team 2.
+    (Array.isArray(source.extra) ? source.extra : []).slice(0, MAX_TEAMS - 1).forEach(function (team, index) {
+      if (!team) return;
+      var number = String(index + 2);
+      TEAM_NUMBERS.forEach(function (entry) {
+        add(entry[0] + number, numberText(team[entry[1]], entry[2], entry[3]));
+      });
+      add("rp" + number, listText(team.ramp, 100, MAX_RAMP, 0));
+      TEAM_ROWS.forEach(function (entry) {
+        add(entry[0] + number, rowsText(team[entry[1]], entry[2]));
+      });
     });
     return parts.join("&");
   }
@@ -186,10 +231,23 @@
     if (!/^[a-zA-Z0-9=&._\-]+$/.test(text)) return null;
     var parts = text.split("&");
     if (parts[0] !== VERSION || parts.length < 2) return null;
-    var values = { currency: null, ramp: null, season: null };
+    var values = { currency: null, ramp: null, season: null, extra: null };
     NUMBERS.concat(MONTHS, ROWS).forEach(function (entry) {
       values[entry[1]] = null;
     });
+    // One team after the first, with a blank for each value its keys leave out.
+    function teamAt(number) {
+      if (values.extra === null) values.extra = [];
+      while (values.extra.length < number - 1) values.extra.push(null);
+      if (values.extra[number - 2] === null) {
+        var team = { ramp: null };
+        TEAM_NUMBERS.concat(TEAM_ROWS).forEach(function (entry) {
+          team[entry[1]] = null;
+        });
+        values.extra[number - 2] = team;
+      }
+      return values.extra[number - 2];
+    }
     var seen = [];
     for (var i = 1; i < parts.length; i++) {
       var at = parts[i].indexOf("=");
@@ -201,6 +259,17 @@
       var read = null;
       var name = "";
       var entry = find(NUMBERS, key);
+      var own = entry ? null : key.match(TEAM_KEY);
+      if (own) {
+        // A key of a team after the first: the short key, then 2 to 6.
+        if (own[1] === "rp") read = readList(value, 100, MAX_RAMP, 0);
+        else if ((entry = find(TEAM_NUMBERS, own[1]))) read = readNumber(value, entry[2], entry[3]);
+        else if ((entry = find(TEAM_ROWS, own[1]))) read = readRows(value, entry[2]);
+        else return null;
+        if (read === null) return null;
+        teamAt(Number(own[2]))[own[1] === "rp" ? "ramp" : entry[1]] = read;
+        continue;
+      }
       if (key === "cur") {
         name = "currency";
         read = CURRENCIES.indexOf(value) === -1 ? null : value;
@@ -218,7 +287,7 @@
         read = readMonth(value);
       } else if ((entry = find(ROWS, key))) {
         name = entry[1];
-        read = readRows(value);
+        read = readRows(value, entry[2]);
       } else return null;
       if (read === null) return null;
       values[name] = read;
@@ -226,7 +295,7 @@
     return values;
   }
 
-  var api = { VERSION: VERSION, MAX_LENGTH: MAX_LENGTH, CURRENCIES: CURRENCIES, encode: encode, decode: decode };
+  var api = { VERSION: VERSION, MAX_LENGTH: MAX_LENGTH, MAX_TEAMS: MAX_TEAMS, CURRENCIES: CURRENCIES, encode: encode, decode: decode };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SalesCapacityShare = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
