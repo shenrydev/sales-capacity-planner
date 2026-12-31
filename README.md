@@ -450,6 +450,7 @@ This is one of a series of open source GTM tools. Each one is free, has no signu
 | [Account Research Brief](https://seankhenry.com/tools/account-research-brief) | Turns what you paste about one account into a one-page brief with the same six sections, every signal quoted from your own text. Runs in the browser. | [Source](https://github.com/shenrydev/account-research-brief) |
 | [Call Transcript to CRM Notes](https://seankhenry.com/tools/call-transcript-to-crm-notes) | Turns a sales call transcript into notes shaped for your CRM. | [Source](https://github.com/shenrydev/call-transcript-to-crm-notes) |
 | [CAC Payback and LTV Calculator](https://seankhenry.com/tools/cac-payback-ltv-calculator) | Works out CAC payback and customer lifetime value from your own numbers. | [Source](https://github.com/shenrydev/cac-payback-ltv-calculator) |
+| [Sales Commission Calculator](https://seankhenry.com/tools/sales-commission-calculator) | What each rep is paid on a set of closed deals under a tiered plan, with quota, tiers, a cap and a draw, and the working shown line by line. Runs in the browser. | [Source](https://github.com/shenrydev/sales-commission-calculator) |
 
 ## Contributing
 

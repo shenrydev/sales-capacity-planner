@@ -1612,7 +1612,7 @@ const TOOLS = [
   "speed-to-lead-calculator", "crm-dedupe-auditor", "rev-share-payout-calculator", "dedupe-cli", "gtm-agent-skills",
   "gtm-mcp-server", "revops-plugin", "awesome-gtm-engineering", "agent-guardrail-starter", "gtm-systems-scorecard",
   "icp-account-scorer", "reverse-funnel-calculator", "pipeline-coverage-calculator", "account-research-brief",
-  "call-transcript-to-crm-notes", "cac-payback-ltv-calculator",
+  "call-transcript-to-crm-notes", "cac-payback-ltv-calculator", "sales-commission-calculator",
 ];
 
 test("the README lists the other tools in the series and links only known places", () => {
