@@ -29,6 +29,9 @@ The results for the built-in example, with made-up numbers, at 1280 pixels wide.
 - **Planned hires:** a list of start months and counts.
 - **Seasonality and non-selling time:** optional. Twelve weights, January to December, and a percent of the year spent not selling.
 - **Planning part way through a period:** type the month you are planning in and what is booked so far. The months before it are left to that one total, the plan runs from that month on, and the answer, the gap, the hires needed and the latest start months are all for the rest of the period. The page never reads your device's clock, so you pick the month.
+- **Teams or segments:** up to 6 teams, each with its own quota, attainment, ramp, reps, planned hires, departures, empty seats and cost, and its own target if you type one. Each team gets its own capacity and its own gap, and the teams are added up against the one overall target. With one team the page is what it always was.
+- **Cost of the hires needed:** type the fully loaded cost of one rep for a year, and the page shows what the hires needed cost in the period beside the bookings they add in it, and the second divided by the first. Two plain figures and a ratio. It does not say what ratio is good.
+- **Dated departures and empty seats:** list the reps you already know are leaving, by last month, and the seats that are empty now, by the month each is filled. They sit alongside the attrition percent, which stays spread evenly and stays the default. The page states which is in use: none, evenly spread, dated departures only, or both.
 - **Sales cycle lag:** whole months between a rep having capacity and the bookings landing. Bookings move later by the lag, anything that would land after the period ends is shown as its own figure and not counted, and the "too late" flags and latest start months move earlier to match.
 - **Capacity by month:** reps on the team, ramped-equivalent reps, expected bookings, cumulative bookings and the target still to book.
 - **More hires needed:** the gap divided by what one new hire adds before the period ends, rounded up, with the figure before rounding beside it.
@@ -38,7 +41,7 @@ The results for the built-in example, with made-up numbers, at 1280 pixels wide.
 - **A chart and a table:** cumulative expected bookings for each month against the target as bars, with the same numbers in a table and in the chart's text label.
 - **Copy summary as Markdown, Download results as CSV, Print:** for a doc, a sheet or a meeting. The example prints on three pages.
 - **Copy link to these inputs:** a link that opens the page with the same numbers.
-- **Two examples and Clear:** try it with made-up numbers, as a full year or three months in with a sales cycle lag, then start again.
+- **Three examples and Clear:** try it with made-up numbers, as a full year, three months in with a sales cycle lag, or as two teams with a cost, a dated departure and two empty seats, then start again.
 - **Keyboard and screen reader friendly:** every field has a label, messages are announced, and wide tables scroll inside their own box. It works on a screen 360 pixels wide.
 
 ## Use it
@@ -52,12 +55,15 @@ Open the [live demo](https://shenrydev.github.io/sales-capacity-planner/), or do
 5. Optional: attrition, time to backfill, planned hires, seasonality, non-selling time, and the earliest month a new hire can start.
 6. Optional, for a period already under way: the month you are planning in and what is booked so far. Type the team as it is in that month.
 7. Optional: the sales cycle lag in whole months.
-8. Optional: type a what-if attainment or attrition.
-9. Read the short answer, then copy, download, print or share it.
+8. Optional: the fully loaded cost of one rep for a year, to see what the hires needed cost beside what they book.
+9. Optional: reps you know are leaving, by last month on the team, and seats that are empty now, by the month each is filled.
+10. Optional: type a what-if attainment or attrition.
+11. Optional: press "Add a team" for each further team or segment, up to 6 in all, and type its quota and attainment. Type a target for each team if you want a gap for each. The bookings target in section 1 stays the overall target.
+12. Read the short answer, then copy, download, print or share it.
 
-Leave the planning month, booked so far and the lag blank and every figure is what it was before those fields existed. A link made before them opens to the same answer.
+Leave the planning month, booked so far, the lag, the cost, the departures, the empty seats and the further teams blank and every figure is what it was before those fields existed. A link made before them opens to the same answer, and the summary and the download for it are the same, character for character.
 
-A month can be typed as `2027-03`, `3/2027` or `Mar 2027`. A list can use commas or spaces.
+A month can be typed as `2027-03`, `3/2027` or `Mar 2027`. A list can use commas or spaces. A list of months with a count for each, such as departures, is typed as `2027-05 x 2, Jun 2027`, with commas between. A month with no count is one.
 
 ## How this is worked out
 
@@ -78,6 +84,13 @@ A month can be typed as `2027-03`, `3/2027` or `Mar 2027`. A list can use commas
 | More hires needed | gap / what one new hire adds, rounded up |
 | Latest start for each hire | the latest months that still close the gap with that many hires, found from the last hire backwards |
 | What-if | every figure above, worked out again with one number changed |
+| Dated departure | a rep with a known last month counts as fully ramped through that month and is gone the next. The attrition percent runs on everyone else |
+| Empty seat | a seat that is empty in the first month planned and filled in a month you name = a new rep who starts that month, at the first ramp month |
+| Cost of the hires needed | hires needed x cost of one rep for a year / 12 x the months one such hire is on the team before the period ends, after attrition and backfill |
+| Bookings added / cost | the bookings those hires add in the period / the cost of the hires needed |
+| A team's gap | the team's target - the team's expected bookings |
+| Overall expected bookings, with teams | the sum of the teams, plus booked so far if there is a planning month |
+| Hires for the overall gap, with teams | for each team, the overall gap / what one new hire in that team adds, rounded up, as if every hire went into that one team |
 
 - **Ramped-equivalent reps:** two reps at 50% count as one. A rep who started two months before the period is in the third ramp month when it opens.
 - **Attrition is spread evenly.** At 12% a year, 1% of a group leaves each month. At 100% a year the group is gone after twelve months. A leaver works through the month and is gone the next. Backfills and new hires can leave too.
@@ -89,6 +102,12 @@ A month can be typed as `2027-03`, `3/2027` or `Mar 2027`. A list can use commas
 - **Booked so far:** the planning month must be after the first month of the period and inside it. Then the months before it are not worked out, the one booked so far total stands in for them as one row and one bar, and it is not spread over those months. The team, the ramp and attrition all count from the planning month. With no booked so far typed, those months count as zero, and the page says so. A planning month in the first month, before it or after the period ends is not used, and a booked so far total with no planning month is not used. The page says which.
 - **A gap under half a currency unit is on plan.** Money is shown to the whole unit, so a smaller gap would read as zero.
 - **Reps are counted in fractions.** 1.52 reps expected to leave is an expected loss, not a head count. Only the hires needed are rounded up to whole people.
+- **Dated departures:** a departure of `2027-05` means the rep works through May and is gone in June. The reps come out of the fully ramped reps, earliest first. If a team has fewer fully ramped reps than departures, the rest are left out and the page says how many. A departure before the first month planned has already happened and one after the period changes nothing, so both are left out, and the page says so. Each seat is refilled by the same time to backfill as any other.
+- **Which attrition is in use:** the page says it beside the fields and again above the plan in figures. With an attrition percent and dated departures both typed, both count: the dated reps leave on their months, and the percent is spread evenly over everyone else. To use the dated departures alone, empty the attrition percent.
+- **Empty seats:** a seat filled in `2027-02` is a new rep who starts in February at the first ramp month, the same as a planned hire, and is counted on its own row. A seat filled before the first month planned is not empty, and one filled after the period stays empty all through it. Both are left out, and the page says so.
+- **Cost:** the hires are costed as the short answer puts them, all starting in the month it names. A hire who starts in March of a calendar year plan is paid for ten months, less the share of those months lost to attrition and the empty months before a backfill. With a sales cycle lag the hire is still paid for every month on the team, and only the bookings that land in the period are set beside the cost. A cost of zero gives a cost of zero and no ratio.
+- **Teams:** everything typed above the teams section is team 1. A later team counts once it has a quota and an attainment. A team with no ramp of its own uses team 1's. The period, the attrition percent, the time to backfill, seasonality, non-selling time, the lag, the earliest hire month, the planning month and booked so far are shared. The what-if attainment is used for every team.
+- **The overall target with teams:** it is the one bookings target you type. It is not worked out from the team targets, and the page shows what the team targets add up to beside it.
 - **Edge cases:** with no target it shows capacity alone. With a zero quota or zero attainment it says no number of hires is enough. A row that starts after the period ends is left out, and the page says so.
 
 ## The example
@@ -253,6 +272,86 @@ The working for this plan, as the page shows it:
 
 With the lag left blank, the same mid-period plan reads "Short by $1,045,128, counting $1,050,000 booked before Apr 2027. You need 4 more hires starting in May 2027 (3.42 before rounding up)."
 
+### The same plan as two teams, with a cost, a dated departure and two empty seats
+
+"Load a two team example" fills in made-up numbers. Team 1 is the example above with three additions: a rep costs $180,000 a year fully loaded, one fully ramped rep is known to be leaving after May 2027, and one seat that is empty in January is filled in February 2027. Team 2 is a made-up smaller segment: a quota of $500,000 a year, 85% attainment, a ramp of 0, 50, 100, 4 ramped reps, 1 rep who started in December 2026, 1 hire planned for March 2027, 1 empty seat filled in March 2027 and a cost of $130,000 a year. Team 1's own target is $6,800,000, team 2's is $2,600,000, and the overall target is $9,400,000.
+
+> Short by $1,005,634 across 2 teams. Hired into one team alone, that is 3 more hires in team 1 starting in Mar 2027, or 4 in team 2 starting in Mar 2027.
+
+Attrition in use: both. 1 rep leaves after the month named, and 15% a year is spread evenly over everyone else. To use the dated departures alone, empty the attrition percent.
+
+| Measure | Value |
+|---|---|
+| Period | Jan 2027 to Dec 2027 (12 months) |
+| Teams | 2 |
+| Overall bookings target | $9,400,000 |
+| The team targets add up to | $9,400,000 |
+| Expected bookings | $8,394,366 |
+| Gap to target | $1,005,634 |
+| Reps in all teams, first month | 13 |
+| Reps in all teams, last month | 17.51 |
+| Ramped-equivalent reps, average over the period | 15.06 |
+| Reps expected to leave in the period | 3.61 |
+| Backfills that start in the period | 2.87 |
+| Attrition in use | Dated departures and evenly spread |
+| Reps who leave on a dated departure in the period | 1 |
+| Empty seats filled in the period | 2 |
+
+Each team is worked out on its own, with its own quota, attainment, ramp, reps, hires, departures and empty seats. The period, attrition, backfill, seasonality, non-selling time and the sales cycle lag are the same for every team. A team's gap is against the target typed for that team. The overall gap is against the one overall target, which is not taken from the team targets.
+
+| Team | One ramped rep, average month | Reps, first month | Ramped-equivalent reps, average | Expected bookings | Team target | Gap to team target | More hires for the team's own gap |
+|---|---|---|---|---|---|---|---|
+| Team 1 | $55,200 | 8 | 8.92 | $5,978,534 | $6,800,000 | $821,466 | 3 (2.03 before rounding up) starting in Mar 2027 |
+| Team 2 | $32,583 | 5 | 6.14 | $2,415,832 | $2,600,000 | $184,168 | 1 (0.67 before rounding up) starting in Mar 2027 |
+| All teams |  | 13 | 15.06 | $8,394,366 |  |  |  |
+
+| Month | Reps on the team | Ramped-equivalent reps | Expected bookings | Cumulative bookings | Target left |
+|---|---|---|---|---|---|
+| Jan 2027 | 13 | 10.75 | $393,300 | $393,300 | $9,006,700 |
+| Feb 2027 | 14.85 | 11.86 | $488,826 | $882,126 | $8,517,874 |
+| Mar 2027 | 16.68 | 12.95 | $665,042 | $1,547,168 | $7,852,832 |
+| Apr 2027 | 17.63 | 14.51 | $602,922 | $2,150,090 | $7,249,910 |
+| May 2027 | 17.59 | 16.09 | $736,109 | $2,886,199 | $6,513,801 |
+| Jun 2027 | 16.57 | 15.72 | $859,651 | $3,745,850 | $5,654,150 |
+| Jul 2027 | 16.56 | 15.91 | $581,419 | $4,327,270 | $5,072,730 |
+| Aug 2027 | 17.56 | 16.12 | $517,172 | $4,844,442 | $4,555,558 |
+| Sep 2027 | 17.54 | 16.35 | $826,813 | $5,671,255 | $3,728,745 |
+| Oct 2027 | 17.52 | 16.58 | $764,264 | $6,435,519 | $2,964,481 |
+| Nov 2027 | 17.52 | 16.81 | $854,355 | $7,289,874 | $2,110,126 |
+| Dec 2027 | 17.51 | 17.03 | $1,104,492 | $8,394,366 | $1,005,634 |
+
+The overall gap is $1,005,634. Each row closes all of it with hires in that one team, all starting in the month named: the gap / what one new hire in that team adds before the period ends, rounded up. Hires split between teams are not worked out. The start months one by one and the latest start for each hire are shown for a plan with one team.
+
+| All the hires in | One hire adds | Hires needed | Starting in |
+|---|---|---|---|
+| Team 1 | $404,898 | 3 (2.48 before rounding up) | Mar 2027 |
+| Team 2 | $273,672 | 4 (3.67 before rounding up) | Mar 2027 |
+
+Cost in the period = the hires x the cost of a rep for a year / 12 x the months one such hire is on the team before the period ends, after attrition and backfill. It sits beside the bookings those same hires add in the period. Both are for the hires all starting in the month named. The last figure is the bookings divided by the cost. It is a division and nothing more: this page does not say what ratio is good.
+
+| For | Hires | Starting in | Cost in the period | Bookings added in the period | Bookings added / cost |
+|---|---|---|---|---|---|
+| The overall gap, all hires in team 1 | 3 | Mar 2027 | $440,183 | $1,214,693 | 2.76 |
+| The overall gap, all hires in team 2 | 4 | Mar 2027 | $423,880 | $1,094,687 | 2.58 |
+| Team 1's own gap | 3 | Mar 2027 | $440,183 | $1,214,693 | 2.76 |
+| Team 2's own gap | 1 | Mar 2027 | $105,970 | $273,672 | 2.58 |
+
+The working for this plan, as the page shows it:
+
+- Team 1: one fully ramped rep, in an average month: $900,000 / 12 x 80% x (1 - 8%) = $55,200. 8.92 ramped-equivalent reps on average. Expected bookings: $5,978,534.
+- Team 2: one fully ramped rep, in an average month: $500,000 / 12 x 85% x (1 - 8%) = $32,583. 6.14 ramped-equivalent reps on average. Expected bookings: $2,415,832.
+- All teams: $5,978,534 + $2,415,832 = $8,394,366.
+- Attrition: 15% a year / 12 = 1.25% of each group of reps leaves each month, in every team. Each seat is empty for 2 months, then filled by a rep at the first ramp month.
+- Dated departures: 1 fully ramped rep works through the month named and is gone the next. The evenly spread attrition runs on everyone else. Each seat is refilled by the same time to backfill.
+- Empty seats: 2 seats are filled in the month named, each by a rep at the first ramp month.
+- The period: the teams add up to $8,394,366. $9,400,000 - $8,394,366 = $1,005,634 short.
+- All the hires in team 1: one hire starting in Mar 2027 adds $404,898 by the end of the period. $1,005,634 / $404,898 = 2.48, rounded up to 3.
+- Cost of those hires in team 1: 3 x $180,000 / 12 x 9.78 months on the team from Mar 2027 = $440,183. They add $1,214,693 in the period. $1,214,693 / $440,183 = 2.76.
+- All the hires in team 2: one hire starting in Mar 2027 adds $273,672 by the end of the period. $1,005,634 / $273,672 = 3.67, rounded up to 4.
+- Cost of those hires in team 2: 4 x $130,000 / 12 x 9.78 months on the team from Mar 2027 = $423,880. They add $1,094,687 in the period. $1,094,687 / $423,880 = 2.58.
+
+Team 1 alone, with the departure, the seat and the cost but no second team, reads "Short by $821,466. You need 3 more hires starting in Mar 2027 (2.03 before rounding up)." With the cost typed into the first example and nothing else changed, the answer stays "Short by $1,067,281. You need 3 more hires starting in Mar 2027 (2.64 before rounding up)." and the cost of those 3 hires is $440,183 beside $1,214,693 of bookings added, a ratio of 2.76.
+
 ## Privacy
 
 Nothing you type is sent anywhere, and the browser enforces that.
@@ -260,7 +359,7 @@ Nothing you type is sent anywhere, and the browser enforces that.
 - There is no server, no login, no cookies, no storage and no analytics.
 - The address bar does not change while you type. A link with your numbers is only built when you press "Copy link to these inputs".
 - The numbers in a link sit after the `#`, the part of an address a browser never sends to a server. When someone opens the link, the page reads the numbers and removes them from the address.
-- A link holds every number you typed: the target, the quota, the rates, the ramp, the team rows, the planned hires, the planning month, what is booked so far and the lag. Anyone you send it to can read them.
+- A link holds every number you typed: the target, the quota, the rates, the ramp, the team rows, the planned hires, the planning month, what is booked so far, the lag, the cost of a rep, the departures, the empty seats and every team. Anyone you send it to can read them.
 - The page never reads the clock on your device. The month a plan is made in is one you type. The same inputs always give the same answer.
 
 Details and how to check it yourself are in [SECURITY.md](SECURITY.md).
@@ -269,16 +368,20 @@ Details and how to check it yourself are in [SECURITY.md](SECURITY.md).
 
 - It is arithmetic on your own numbers. It predicts nothing. If attainment, ramp or attrition turn out differently, so does the answer.
 - There are no benchmarks in it. Every rate is one you type. The ramp the page starts with and the example's numbers are made up.
-- One quota, one attainment and one ramp stand in for every rep. Segments, territories and tenure differ in real teams.
-- Attrition is spread evenly over the year and over every group, in fractions of a rep. Real departures come one at a time and often in clusters.
+- Within a team, one quota, one attainment and one ramp stand in for every rep. Up to 6 teams can each have their own. Attrition, backfill, seasonality, non-selling time and the lag are shared by every team.
+- Teams are numbered, not named. With teams, hires for the overall gap are worked out for one team at a time. A mix of hires across teams is not worked out, and neither are the start months one by one or the latest start for each hire: those are shown for a plan with one team.
+- Booked so far is one total for all teams. With a planning month, a team's own figures and its gap count only the months from the planning month on, so type each team's target for those months.
+- The attrition percent is spread evenly over the year and over every group, in fractions of a rep. Dated departures are the ones you already know about. Each is taken from the fully ramped reps: a known departure of a rep who is still ramping is not modelled.
+- With an attrition percent and dated departures both typed, both count. If your percent already includes the reps you listed, they are counted twice. Lower the percent or empty it.
+- Cost is one number for a rep for a year, spread evenly over twelve months. One-time hiring costs, ramp-time pay differences and pay that changes with bookings are not modelled. The cost is for the hires all starting in the month the answer names, not for the latest start months in the table below it. The ratio is a division, and the page does not say what ratio is good.
 - The sales cycle lag is one whole number of months for every rep and every deal. Real deals close over a spread of times.
 - With a lag, the months before the plan starts use the team you typed, taken back in time. Reps who left before then are not known, so what they would have booked is not counted, and the fully ramped reps are taken as ramped all through those months.
 - Booked so far is one total for the months before the planning month. Those months are not worked out and not split by month. Anything closed in the planning month itself belongs to the plan, not to the total, so leave it out.
-- With a planning month, attrition and backfill count from that month. Seats left empty by earlier leavers are not known, so they are not backfilled.
+- With a planning month, attrition and backfill count from that month. Seats left empty by earlier leavers are not known unless you type them as empty seats.
 - The latest start months assume the other hires start when the table says. Move one later and the gap opens again.
 - When seasonality or attrition make a later start month worth more than the first possible one, the page names that later month as the one to start in.
 - Each figure is rounded on its own for display, so a column can differ from a sum of the figures shown by 1.
-- Sizes: a period from 1 to 36 months, a ramp of up to 36 numbers, 30 rows in each list, money up to 1,000,000,000,000, attainment up to 1,000%, 100,000 reps in a row, and a sales cycle lag of up to 36 months.
+- Sizes: a period from 1 to 36 months, a ramp of up to 36 numbers, 30 rows in each list, money up to 1,000,000,000,000, attainment up to 1,000%, 100,000 reps in a row, a sales cycle lag of up to 36 months, 6 teams, and 12 rows in a list of departures, a list of empty seats and each list of a team after the first.
 - Five currencies are offered. The currency changes the sign shown and nothing else. Nothing is converted.
 - Nothing is saved. Close or reload the page and the numbers are gone, unless you copied a link or downloaded a file.
 
@@ -294,28 +397,29 @@ Needs Node 20 or newer. No install step.
 node --test
 ```
 
-There are 583 tests. They run on Linux and Windows on every push.
+There are 712 tests. They run on Linux and Windows on every push.
 
 ## Files
 
 | File | What it is |
 |---|---|
 | `index.html` | The page |
-| `capacity.js` | The math: ramp, attrition, backfill, seasonality, the sales cycle lag, booked so far, capacity by month, hires needed and the latest start for each. No DOM |
-| `parse.js` | Reads a typed number, month or list, and refuses anything else. No DOM |
+| `capacity.js` | The math: ramp, attrition, backfill, dated departures, empty seats, seasonality, the sales cycle lag, booked so far, capacity by month, teams, hires needed, the latest start for each and the cost of the hires needed. No DOM |
+| `parse.js` | Reads a typed number, month, list or list of months with counts, and refuses anything else. No DOM |
 | `format.js` | Writes money, reps, percents and months |
 | `share.js` | Packs the inputs into a link and reads them back, refusing anything malformed |
 | `csv.js` | Writes CSV with formula cells made safe |
 | `report.js` | Builds the verdict line, the rows of every table, the working, the Markdown summary and the CSV rows |
 | `chart.js` | Draws the bars as plain SVG |
-| `sample.js` | The two examples' made-up numbers, built into the page |
+| `sample.js` | The three examples' made-up numbers, built into the page |
 | `app.js` | Connects the fields to the math and writes the results |
 | `guard.js` | Keeps the page hidden if another site tries to embed it |
 | `style.css` | Styles, light and dark, and the print layout |
 | `test/capacity.test.js` | Tests for the math, with cases worked by hand |
 | `test/plan.test.js` | Tests for planning part way through a period and for the sales cycle lag, with cases worked by hand |
-| `test/simulate.test.js` | A separate month by month simulation, compared with the math on 700 made-up plans from fixed seeds |
-| `test/legacy.test.js` | Tests that links made before the planning month, booked so far and the lag existed still open to the same figures |
+| `test/simulate.test.js` | A separate month by month simulation, compared with the math on 1,400 made-up plans from fixed seeds: the plan, the lag, the planning month, dated departures, empty seats, the cost of the hires needed, and two to six teams |
+| `test/teams.test.js` | Tests for teams, the cost of the hires needed, dated departures and empty seats, with cases worked by hand, and for their words, their link keys and the reader for a typed list of months |
+| `test/legacy.test.js` | Tests that links made before each round of new fields still open to the same figures, the same summary and the same download |
 | `test/parse.test.js` | Tests for reading numbers, months and lists |
 | `test/format.test.js` | Tests for money, reps and months |
 | `test/csv.test.js` | Tests for the CSV writer |
