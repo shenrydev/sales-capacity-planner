@@ -407,6 +407,19 @@ test("the styles set no fixed width that could push a narrow screen sideways", (
   assert.doesNotMatch(css, /@import|url\(|expression\(|javascript:/i);
 });
 
+test("on paper a table with many columns wraps its cells between words, so every column stays on the page", () => {
+  const css = read("style.css");
+  const print = css.slice(css.indexOf("@media print"));
+  // On screen these tables keep each figure on one line and scroll sideways.
+  assert.match(css.slice(0, css.indexOf("@media print")), /\.cases td \{\s*white-space: nowrap;\s*\}/);
+  // Paper cannot scroll, so in print the same cells wrap and the box does not clip.
+  assert.match(print, /\.wide th,\s*\.wide td,\s*\.cases th,\s*\.cases td \{[^}]*white-space: normal;[^}]*overflow-wrap: normal;/);
+  assert.match(print, /\.table-wrap \{\s*overflow: visible;\s*\}/);
+  // No text on paper is set smaller than the footer's 8pt.
+  for (const size of print.match(/font-size: [\d.]+pt/g)) assert.ok(parseFloat(size.slice(11)) >= 8, size);
+  assert.match(read("README.md"), /The first example prints on three pages on A4 and on US Letter paper, the mid-period example on three on A4 and four on US Letter, and the two team example on four on both\./);
+});
+
 test("the printed page leaves out the inputs and the buttons", () => {
   const css = read("style.css");
   const print = css.slice(css.indexOf("@media print"));

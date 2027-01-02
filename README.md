@@ -39,7 +39,7 @@ The results for the built-in example, with made-up numbers, at 1280 pixels wide.
 - **What-if:** type a different attainment or a different attrition, and see bookings, the gap and the hires needed beside the plan as typed. The short answer does not change.
 - **The working:** the arithmetic behind the answer, one step to a line, on the page.
 - **A chart and a table:** cumulative expected bookings for each month against the target as bars, with the same numbers in a table and in the chart's text label.
-- **Copy summary as Markdown, Download results as CSV, Print:** for a doc, a sheet or a meeting. The example prints on three pages.
+- **Copy summary as Markdown, Download results as CSV, Print:** for a doc, a sheet or a meeting. The first example prints on three pages on A4 and on US Letter paper, the mid-period example on three on A4 and four on US Letter, and the two team example on four on both. On paper a wide table wraps its cells, so every column stays on the page.
 - **Copy link to these inputs:** a link that opens the page with the same numbers.
 - **Three examples and Clear:** try it with made-up numbers, as a full year, three months in with a sales cycle lag, or as two teams with a cost, a dated departure and two empty seats, then start again.
 - **Keyboard and screen reader friendly:** every field has a label, messages are announced, and wide tables scroll inside their own box. It works on a screen 360 pixels wide.
@@ -397,7 +397,7 @@ Needs Node 20 or newer. No install step.
 node --test
 ```
 
-There are 712 tests. They run on Linux and Windows on every push.
+There are 713 tests. They run on Linux and Windows on every push.
 
 ## Files
 

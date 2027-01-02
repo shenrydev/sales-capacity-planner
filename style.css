@@ -644,6 +644,20 @@ main {
     break-inside: avoid;
   }
 
+  /* Paper cannot scroll sideways, so the cells of a table with many
+     columns wrap between words and every column stays on the page. */
+  .wide th,
+  .wide td,
+  .cases th,
+  .cases td {
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+
+  .table-wrap {
+    overflow: visible;
+  }
+
   h2,
   h3 {
     break-after: avoid;
