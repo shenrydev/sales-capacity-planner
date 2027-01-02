@@ -491,7 +491,9 @@ test("no number is presented as a benchmark, and no field comes filled in by the
 
 test("the page and the docs carry no prices and no sales pitch beyond the one footer line", () => {
   for (const name of ["index.html", "README.md", "SECURITY.md", "CONTRIBUTING.md"]) {
-    assert.doesNotMatch(read(name), /hire me|book a call|pricing|per month|discount|limited time|free trial|sign up/i, name);
+    // The table of other tools names the Discount Impact Calculator. That one row, word for word, is set aside, and the word stays refused everywhere else.
+    const toolRow = "| [Discount Impact Calculator](https://seankhenry.com/tools/discount-impact-calculator) | What a discount does to margin per deal and how many more deals it takes to make the same total margin, with the working shown line by line. Runs in the browser. | [Source](https://github.com/shenrydev/discount-impact-calculator) |";
+    assert.doesNotMatch(name === "README.md" ? read(name).replace(toolRow, "") : read(name), /hire me|book a call|pricing|per month|discount|limited time|free trial|sign up/i, name);
   }
   assert.equal(html.match(/Talk to Sean Henry/g).length, 1);
 });
@@ -1626,6 +1628,7 @@ const TOOLS = [
   "gtm-mcp-server", "revops-plugin", "awesome-gtm-engineering", "agent-guardrail-starter", "gtm-systems-scorecard",
   "icp-account-scorer", "reverse-funnel-calculator", "pipeline-coverage-calculator", "account-research-brief",
   "call-transcript-to-crm-notes", "cac-payback-ltv-calculator", "sales-commission-calculator",
+  "discount-impact-calculator", "outbound-math-calculator",
 ];
 
 test("the README lists the other tools in the series and links only known places", () => {
